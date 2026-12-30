@@ -92,6 +92,15 @@ data class AppSettings(
     val qfCookie: String = "",
 
     /**
+     * WPS Comate（comate.wps.cn）网页登录后采集的整串 Cookie。
+     *
+     * 只用到 `wps_sid`（会话票据）；签到走 `WpsComateCheckin` 纯 OkHttp，
+     * 接口是 ops 网关的 `activities/606/missions/1009`，不需要签名。
+     * 协议说明见 `docs/SITE-MATRIX.md` §4.2。
+     */
+    val wpsComateCookie: String = "",
+
+    /**
      * 有凭据字段解密失败（Keystore 密钥被清 / 换机还原 / 密文损坏）。
      *
      * 此时凭据一律读成空串（不把乱码当 token 发出去），但**保存时必须拒绝覆盖**——
@@ -136,6 +145,7 @@ object SettingsStore {
     private val KEY_ZP_COOKIE = stringPreferencesKey("zp_cookie")
     private val KEY_ZP_DEVICE = stringPreferencesKey("zp_device")
     private val KEY_QF_COOKIE = stringPreferencesKey("qf_cookie")
+    private val KEY_WPS_COMATE_COOKIE = stringPreferencesKey("wps_comate_cookie")
 
     /**
      * 读设置。
@@ -186,6 +196,7 @@ object SettingsStore {
             zpCookie = d(p[KEY_ZP_COOKIE] ?: ""),
             zpDeviceId = p[KEY_ZP_DEVICE] ?: "",
             qfCookie = d(p[KEY_QF_COOKIE] ?: ""),
+            wpsComateCookie = d(p[KEY_WPS_COMATE_COOKIE] ?: ""),
             credsLost = lost,
         )
     }
@@ -246,6 +257,7 @@ object SettingsStore {
             putCred(KEY_DB_COOKIE, s.dbCookie)
             putCred(KEY_ZP_COOKIE, s.zpCookie)
             putCred(KEY_QF_COOKIE, s.qfCookie)
+            putCred(KEY_WPS_COMATE_COOKIE, s.wpsComateCookie)
         }
         if (cryptoFailed) {
             // M3：明确告知「这次没存进去」，而不是静默把明文写下去。

@@ -441,6 +441,29 @@ object CheckinRunner {
             }
         }
 
+        // WPS Comate（第一批补齐）：整串 Cookie + ops 网关 606/1009，纯 OkHttp。
+        // 判据是 Cookie 里有 wps_sid（游客态没有）；领奖后必须回读 received 才算签上。
+        if (s.wpsComateCookie.isNotBlank() && WpsComateCheckin.hasSession(s.wpsComateCookie)) {
+            val wcDone = store.doneResult(day, "wpscomate", HistoryStore.DEFAULT_ACCOUNT)
+            if (wcDone != null) {
+                results.add(wcDone)
+                keys.add(HistoryStore.DEFAULT_ACCOUNT)
+            } else {
+                onProgress("WPS Comate 签到中…")
+                val r = try {
+                    CheckinGate.runSuspend("wpscomate", HistoryStore.DEFAULT_ACCOUNT) {
+                        WpsComateCheckin.run(s.wpsComateCookie)
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "WPS Comate 签到异常", e)
+                    CheckinResult("wpscomate", "fail",
+                        "签到异常：${e.message ?: e.javaClass.simpleName}", "")
+                }
+                results.add(r)
+                keys.add(HistoryStore.DEFAULT_ACCOUNT)
+            }
+        }
+
         if (results.isEmpty()) {
             val msg = "还没填凭据，打开 App 在配置里填一下"
             notify(ctx, "自动签到未执行", msg)
@@ -501,6 +524,7 @@ object CheckinRunner {
         "doubao" -> "豆包"
         "zhipu" -> "智谱清言"
         "qianfan" -> "百度千帆"
+        "wpscomate" -> "WPS Comate"
         else -> key
     }
 

@@ -166,9 +166,9 @@ object MoBookCheckin {
         }
         try {
             val id = identity(tk)
-            val uid = id["userId"].toLongOrNull()
+            val uid = id["userId"]?.toLongOrNull()
                 ?: return@withContext CheckinResult(KEY, "fail", "token 里的 userId 不是数字，无法签到")
-            val aid = id["appId"].toLongOrNull()
+            val aid = id["appId"]?.toLongOrNull()
                 ?: return@withContext CheckinResult(KEY, "fail", "token 里的 appId 不是数字，无法签到")
 
             val (c1, t1) = post(
@@ -233,8 +233,8 @@ object MoBookCheckin {
         }
         try {
             val id = identity(tk)
-            val uid = id["userId"].toLongOrNull() ?: 0L
-            val aid = id["appId"].toLongOrNull() ?: 0L
+            val uid = id["userId"]?.toLongOrNull() ?: 0L
+            val aid = id["appId"]?.toLongOrNull() ?: 0L
             val (code, text) = post(
                 P_ACTIVITY, tk,
                 JSONObject().put("userId", uid).put("appId", aid).put("_appId", aid),

@@ -108,6 +108,27 @@ class LoginWebActivity : Activity() {
          */
         const val P_QF = "qianfan"
 
+        /**
+         * WPS Comate（comate.wps.cn）。
+         *
+         * 凭据是 WPS 的整串 Cookie，判据只有 `wps_sid`。签到走 ops 网关的
+         * activity 606 / mission 1009（见 `WpsComateCheckin`），不需要签名。
+         */
+        const val P_WC = "wpscomate"
+
+        /**
+         * WPS 灵犀（lingxi.wps.cn）。同样认 `wps_sid`，与 Comate 是同一个 WPS 账号体系，
+         * 但接口在 lingxi 域下（任务中心 daily_check_in），备用域 lingxi.kdocs.cn。
+         */
+        const val P_LX = "wpslingxi"
+
+        /**
+         * 墨宝 MoBook（mobook.me）。凭据是 JWT，不在 Cookie 里 —— 它同时当
+         * `authorization` 与 `session_id`，所以采集要扫 localStorage/sessionStorage。
+         * 身份（userId/appId/domainId/orgId）也从 JWT payload 解，见 `MoBookCheckin`。
+         */
+        const val P_MB = "mobook"
+
         // 顶栏胶囊按钮配色（与 SignDialog / 主界面同一套）：
         //   BRAND→BRAND2 渐变是主操作，「确认」用它；
         //   其余按钮用 BTN_BG 半透明底 + BTN_LINE 细描边。
@@ -254,6 +275,10 @@ class LoginWebActivity : Activity() {
             // 业务域是 console.bce.baidu.com —— 三者必须都在白名单里，否则登录成功后
             // 回跳那一刻会被判成「不在域内」，采集直接放弃。
             P_QF -> listOf("bce.baidu.com", "baidu.com", "passport.baidu.com")
+            // WPS 账号体系：登录页在 account.wps.cn，回跳分别落在 comate / lingxi 域
+            P_WC -> listOf("comate.wps.cn", "wps.cn", "account.wps.cn")
+            P_LX -> listOf("lingxi.wps.cn", "lingxi.kdocs.cn", "wps.cn", "account.wps.cn", "kdocs.cn")
+            P_MB -> listOf("mobook.me", "shuwenda.com")
             else -> emptyList()
         }
         return allowed.any { host == it || host.endsWith("." + it) }
@@ -289,6 +314,9 @@ class LoginWebActivity : Activity() {
                 P_DB -> "在下方登录豆包（www.doubao.com），登录后自动采集 Cookie"
                 P_ZP -> "在下方登录智谱清言（chatglm.cn），登录后自动采集 Cookie"
                 P_QF -> "在下方登录百度智能云（登录后回到 console.bce.baidu.com），自动采集 Cookie"
+                P_WC -> "在下方登录 WPS 账号，回到 comate.wps.cn 后自动采集 Cookie"
+                P_LX -> "在下方登录 WPS 账号，回到 lingxi.wps.cn 后自动采集 Cookie"
+                P_MB -> "在下方登录墨宝（mobook.me），登录后自动读取 token"
                 else -> "登录后自动读取凭据"
             }
             setTextColor(Color.parseColor("#E6EAF2"))
@@ -529,6 +557,15 @@ class LoginWebActivity : Activity() {
                 if (provider == P_QF && !saved && url != null) {
                     qfCapture(false)
                 }
+                if (provider == P_WC && !saved && url != null) {
+                    wcCapture(false)
+                }
+                if (provider == P_LX && !saved && url != null) {
+                    lxCapture(false)
+                }
+                if (provider == P_MB && !saved && url != null) {
+                    mbCapture(false)
+                }
             }
         }
 
@@ -609,6 +646,12 @@ class LoginWebActivity : Activity() {
             zpFlow()
         } else if (provider == P_QF) {
             qfFlow()
+        } else if (provider == P_WC) {
+            wcFlow()
+        } else if (provider == P_LX) {
+            lxFlow()
+        } else if (provider == P_MB) {
+            mbFlow()
         } else {
             // P_WB 与 P_WB_AI 共用一条流程，区域由 [wbVariant] 决定
             wbOauthFlow()
@@ -944,6 +987,112 @@ class LoginWebActivity : Activity() {
         }
         saved = true
         status.text = "已采集百度智能云 Cookie（${cookie.length} 字符），可点右上角关闭"
+    }
+
+    // ── WPS Comate / WPS 灵犀：站内登录 + Cookie 采集 ────────────────
+
+    private val WC_HOME_URL = "https://comate.wps.cn/"
+    private val LX_HOME_URL = "https://lingxi.wps.cn/"
+
+    private fun wcFlow() {
+        status.text = "在下方登录 WPS 账号：登录成功并回到 Comate 后会自动采集 Cookie，也可以点「确认」手动采集"
+        web.loadUrl(WC_HOME_URL)
+    }
+
+    private fun lxFlow() {
+        status.text = "在下方登录 WPS 账号：登录成功并回到灵犀后会自动采集 Cookie，也可以点「确认」手动采集"
+        web.loadUrl(LX_HOME_URL)
+    }
+
+    /**
+     * 采集 WPS 两家的 Cookie。
+     *
+     * 取 Cookie 必须用**站点自己的域**（comate / lingxi），不能拿 account.wps.cn ——
+     * `CookieManager.getCookie(url)` 只返回对该 URL 生效的 cookie，用登录页取会拿到
+     * 一堆中间态。判据统一是 `wps_sid`，与 `WpsComateCheckin` / `WpsLingxiCheckin` 一致。
+     */
+    private fun wcCapture(auto: Boolean) {
+        val u = currentUrl
+        if (u.isBlank() || !isTrustedUrl(u)) {
+            if (!auto) status.text = "当前页面不在 WPS 域内，请先打开 comate.wps.cn"
+            return
+        }
+        val ck = try { CookieManager.getInstance().getCookie("https://comate.wps.cn") } catch (e: Exception) { null }
+        if (ck.isNullOrBlank() || !WpsComateCheckin.hasSession(ck)) {
+            if (!auto) status.text = "Cookie 里没有 wps_sid：还没登录，请在下方完成登录后再点「确认」"
+            return
+        }
+        if (!saveBlocking { cur -> cur.copy(wpsComateCookie = ck) }) {
+            status.text = "保存失败：本机存储不可写"
+            return
+        }
+        saved = true
+        status.text = "已采集 WPS Comate Cookie（${ck.length} 字符），可点右上角关闭"
+    }
+
+    private fun lxCapture(auto: Boolean) {
+        val u = currentUrl
+        if (u.isBlank() || !isTrustedUrl(u)) {
+            if (!auto) status.text = "当前页面不在 WPS 域内，请先打开 lingxi.wps.cn"
+            return
+        }
+        val ck = try { CookieManager.getInstance().getCookie("https://lingxi.wps.cn") } catch (e: Exception) { null }
+        if (ck.isNullOrBlank() || !WpsLingxiCheckin.hasSession(ck)) {
+            if (!auto) status.text = "Cookie 里没有 wps_sid：还没登录，请在下方完成登录后再点「确认」"
+            return
+        }
+        if (!saveBlocking { cur -> cur.copy(wpsLingxiCookie = ck) }) {
+            status.text = "保存失败：本机存储不可写"
+            return
+        }
+        saved = true
+        status.text = "已采集 WPS 灵犀 Cookie（${ck.length} 字符），可点右上角关闭"
+    }
+
+    // ── 墨宝：站内登录 + JWT 采集 ────────────────────────────────────
+
+    private val MB_HOME_URL = "https://mobook.me/"
+
+    private fun mbFlow() {
+        status.text = "在下方登录墨宝：登录完成后会自动读取 token，也可以点「确认」手动读取"
+        web.loadUrl(MB_HOME_URL)
+    }
+
+    /**
+     * 墨宝的凭据不是 Cookie，而是 JWT（同时当 `authorization` 与 `session_id`）。
+     *
+     * 站内登录后它落在 localStorage / sessionStorage 里，键名可能变，所以不按键名找，
+     * 而是扫两块存储的每个值，取第一个形如 `eyJ...` 的 JWT。取不到就提示用户，
+     * 不做任何猜测写入。
+     */
+    private fun mbCapture(auto: Boolean) {
+        val u = currentUrl
+        if (u.isBlank() || !isTrustedUrl(u)) {
+            if (!auto) status.text = "当前页面不在墨宝域内，请先打开 mobook.me"
+            return
+        }
+        val js = "(function(){try{" +
+            "var areas=[window.localStorage,window.sessionStorage];" +
+            "for(var i=0;i<areas.length;i++){var st=areas[i];if(!st)continue;" +
+            "for(var j=0;j<st.length;j++){var k=st.key(j);var v=st.getItem(k)||'';" +
+            "var m=v.match(/eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+/);" +
+            "if(m)return m[0];}}return '';}catch(e){return '';}})()"
+        web.evaluateJavascript(js) { raw ->
+            var tk = (raw ?: "").trim()
+            if (tk.length >= 2 && tk.startsWith("\"") && tk.endsWith("\"")) {
+                tk = tk.substring(1, tk.length - 1)
+            }
+            if (tk.isBlank() || !MoBookCheckin.hasSession(tk)) {
+                status.text = "页面里没读到可用的 token：请确认已登录 mobook.me 后再点「确认」"
+                return@evaluateJavascript
+            }
+            if (!saveBlocking { cur -> cur.copy(moBookToken = tk) }) {
+                status.text = "保存失败：本机存储不可写"
+                return@evaluateJavascript
+            }
+            saved = true
+            status.text = "已读取墨宝 token（${tk.length} 字符），可点右上角关闭"
+        }
     }
 
     // ── 华为码道：站内登录 + Cookie 采集 ──────────────────────────────
@@ -1706,6 +1855,10 @@ class LoginWebActivity : Activity() {
         // 智谱 / 百度：整串 Cookie 由原生 CookieManager 采集，网页里没有可 dump 的凭据
         if (provider == P_ZP) return
         if (provider == P_QF) return
+        // WPS 两家靠原生 CookieManager，墨宝靠下面的 JWT 扫描，都不走网页 dump
+        if (provider == P_WC) return
+        if (provider == P_LX) return
+        if (provider == P_MB) return
         if (provider != P_TRAE && provider != P_MM && !wbState.isNullOrBlank()) return
         // MiniMax 只在业务页扫：`onPageFinished` 会在授权页（account.minimax.cn）
         // 也触发一次，那一页的 localStorage 全是登录中间态，扫了就是误判（用户 m13107）。
@@ -1758,6 +1911,33 @@ class LoginWebActivity : Activity() {
             }
             status.text = "正在确认登录状态并采集百度 Cookie…"
             qfCapture(false)
+            return
+        }
+        if (provider == P_WC) {
+            if (saved) {
+                status.text = "WPS Comate Cookie 已保存，可以点「关闭」返回"
+                return
+            }
+            status.text = "正在确认登录状态并采集 WPS Cookie…"
+            wcCapture(false)
+            return
+        }
+        if (provider == P_LX) {
+            if (saved) {
+                status.text = "WPS 灵犀 Cookie 已保存，可以点「关闭」返回"
+                return
+            }
+            status.text = "正在确认登录状态并采集 WPS Cookie…"
+            lxCapture(false)
+            return
+        }
+        if (provider == P_MB) {
+            if (saved) {
+                status.text = "墨宝 token 已保存，可以点「关闭」返回"
+                return
+            }
+            status.text = "正在读取墨宝 token…"
+            mbCapture(false)
             return
         }
         if (provider != P_TRAE && provider != P_MM && !wbState.isNullOrBlank()) {

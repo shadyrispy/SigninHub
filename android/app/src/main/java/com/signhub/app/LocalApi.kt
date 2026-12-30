@@ -324,6 +324,9 @@ class LocalApi(private val ctx: Context) {
             "huawei" to "huawei",
             "zhipu" to "zhipu",
             "qianfan" to "qianfan",
+            "wpscomate" to "wpscomate",
+            "wpslingxi" to "wpslingxi",
+            "mobook" to "mobook",
         )
         // 豆包 V2.75 起搁置（DoubaoWebCheckin.ENABLED=false）：兜底配置里也不列，
         // 否则电脑端/前端会多出一张点了就报错的空卡片。
@@ -1410,6 +1413,33 @@ class LocalApi(private val ctx: Context) {
             })
         })
 
+        // 第一批补齐的三家（docs/SITE-MATRIX.md §4）：都是单账号纯 HTTP。
+        // WPS Comate / WPS 灵犀 用整串 Cookie，墨宝用 JWT（同时当 authorization 与 session_id）。
+        providers.put("wpscomate", JSONObject().apply {
+            put("enabled", true)
+            put("mode", "wpscomate")
+            put("wpscomate", JSONObject().apply {
+                put("cookie", mask(s.wpsComateCookie))
+                put("proxy", "")
+            })
+        })
+        providers.put("wpslingxi", JSONObject().apply {
+            put("enabled", true)
+            put("mode", "wpslingxi")
+            put("wpslingxi", JSONObject().apply {
+                put("cookie", mask(s.wpsLingxiCookie))
+                put("proxy", "")
+            })
+        })
+        providers.put("mobook", JSONObject().apply {
+            put("enabled", true)
+            put("mode", "mobook")
+            put("mobook", JSONObject().apply {
+                put("token", mask(s.moBookToken))
+                put("proxy", "")
+            })
+        })
+
         return JSONObject().apply {
             put("providers", providers)
             put("notify", JSONObject().apply {
@@ -1534,6 +1564,16 @@ class LocalApi(private val ctx: Context) {
                 }
                 ns = ns.copy(qfCookie = pick("cookie", ns.qfCookie))
             }
+
+            ps.optJSONObject("wpscomate")?.optJSONObject("wpscomate")?.let { o2 ->
+                ns = ns.copy(wpsComateCookie = pickCred(o2, "cookie", ns.wpsComateCookie))
+            }
+            ps.optJSONObject("wpslingxi")?.optJSONObject("wpslingxi")?.let { o2 ->
+                ns = ns.copy(wpsLingxiCookie = pickCred(o2, "cookie", ns.wpsLingxiCookie))
+            }
+            ps.optJSONObject("mobook")?.optJSONObject("mobook")?.let { o2 ->
+                ns = ns.copy(moBookToken = pickCred(o2, "token", ns.moBookToken))
+            }
         }
 
         o.optJSONObject("scheduler")?.let { sc ->
@@ -1630,6 +1670,18 @@ class LocalApi(private val ctx: Context) {
             "qianfan" -> {
                 if (had(s.qfCookie)) cleared.add("qianfan.cookie")
                 ns = ns.copy(qfCookie = "")
+            }
+            "wpscomate" -> {
+                if (had(s.wpsComateCookie)) cleared.add("wpscomate.cookie")
+                ns = ns.copy(wpsComateCookie = "")
+            }
+            "wpslingxi" -> {
+                if (had(s.wpsLingxiCookie)) cleared.add("wpslingxi.cookie")
+                ns = ns.copy(wpsLingxiCookie = "")
+            }
+            "mobook" -> {
+                if (had(s.moBookToken)) cleared.add("mobook.token")
+                ns = ns.copy(moBookToken = "")
             }
             else -> return """{"ok":false,"error":"unknown provider:$key"}"""
         }
@@ -1835,6 +1887,39 @@ class LocalApi(private val ctx: Context) {
                     else if (!ok) put("Cookie 里没有 BDUSS / bce-user-info：这是游客态，请重新登录一次")
                 })
             }
+            "wpscomate" -> JSONObject().apply {
+                val ck = s.wpsComateCookie
+                val ok = WpsComateCheckin.hasSession(ck)
+                put("reachable", ok)
+                put("auth_ok", ok)
+                put("cookie_len", ck.length)
+                put("issues", JSONArray().apply {
+                    if (ck.isBlank()) put("缺少 Cookie：点「登录 WPS Comate」在站内登录一次即可自动采集")
+                    else if (!ok) put("Cookie 里没有 wps_sid：这是游客态，请重新登录一次")
+                })
+            }
+            "wpslingxi" -> JSONObject().apply {
+                val ck = s.wpsLingxiCookie
+                val ok = WpsLingxiCheckin.hasSession(ck)
+                put("reachable", ok)
+                put("auth_ok", ok)
+                put("cookie_len", ck.length)
+                put("issues", JSONArray().apply {
+                    if (ck.isBlank()) put("缺少 Cookie：点「登录 WPS 灵犀」在站内登录一次即可自动采集")
+                    else if (!ok) put("Cookie 里没有 wps_sid：这是游客态，请重新登录一次")
+                })
+            }
+            "mobook" -> JSONObject().apply {
+                val tk = s.moBookToken
+                val ok = MoBookCheckin.hasSession(tk)
+                put("reachable", ok)
+                put("auth_ok", ok)
+                put("token_len", tk.length)
+                put("issues", JSONArray().apply {
+                    if (tk.isBlank()) put("缺少 token：点「登录墨宝」在站内登录一次即可自动采集")
+                    else if (!ok) put("这份 token 解不出 userId/appId：不是墨宝 JWT 或已失效")
+                })
+            }
             else -> JSONObject().put("ok", false).put("error", "未知服务")
         }.toString()
     }
@@ -1891,7 +1976,16 @@ class LocalApi(private val ctx: Context) {
         if (DoubaoWebCheckin.ENABLED && isReady("doubao", s)) { active++; if (!allOkOf("doubao", 1)) return false }
         if (isReady("zhipu", s)) { active++; if (!allOkOf("zhipu", 1)) return false }
         if (isReady("qianfan", s)) { active++; if (!allOkOf("qianfan", 1)) return false }
+        if (isReady("wpscomate", s)) { active++; if (!allOkOf("wpscomate", 1)) return false }
+        if (isReady("wpslingxi", s)) { active++; if (!allOkOf("wpslingxi", 1)) return false }
+        if (isReady("mobook", s)) { active++; if (!allOkOf("mobook", 1)) return false }
         return active > 0
+    }
+
+    /** 保存配置时取一个字段：空值和掩码星号都当「这次没改」，保留原值。 */
+    private fun pickCred(o: JSONObject?, key: String, cur: String): String {
+        val v = o?.optString(key, "") ?: ""
+        return if (v.isNotBlank() && !v.contains("***")) v else cur
     }
 
     /**
@@ -1914,6 +2008,9 @@ class LocalApi(private val ctx: Context) {
             s.dbCookie.isNotBlank() && DoubaoWebCheckin.hasSession(s.dbCookie)
         "zhipu" -> s.zpCookie.isNotBlank() && ZhipuCheckin.hasSession(s.zpCookie)
         "qianfan" -> s.qfCookie.isNotBlank() && DumateCheckin.hasSession(s.qfCookie)
+        "wpscomate" -> s.wpsComateCookie.isNotBlank() && WpsComateCheckin.hasSession(s.wpsComateCookie)
+        "wpslingxi" -> s.wpsLingxiCookie.isNotBlank() && WpsLingxiCheckin.hasSession(s.wpsLingxiCookie)
+        "mobook" -> s.moBookToken.isNotBlank() && MoBookCheckin.hasSession(s.moBookToken)
         else -> false
     }
 
@@ -2165,6 +2262,35 @@ class LocalApi(private val ctx: Context) {
                 doneOf("qianfan", HistoryStore.DEFAULT_ACCOUNT)
                     ?: CheckinGate.run("qianfan", HistoryStore.DEFAULT_ACCOUNT) {
                         runBlocking { DumateCheckin.run(s.qfCookie) }
+                    }
+            }
+        }
+
+        // 6e) 第一批补齐的三家：单账号纯 HTTP，判据与 isReady 一致。
+        val wcReadyAll = isReady("wpscomate", s)
+        if (wcReadyAll) {
+            jobs.add {
+                doneOf("wpscomate", HistoryStore.DEFAULT_ACCOUNT)
+                    ?: CheckinGate.run("wpscomate", HistoryStore.DEFAULT_ACCOUNT) {
+                        runBlocking { WpsComateCheckin.run(s.wpsComateCookie) }
+                    }
+            }
+        }
+        val lxReadyAll = isReady("wpslingxi", s)
+        if (lxReadyAll) {
+            jobs.add {
+                doneOf("wpslingxi", HistoryStore.DEFAULT_ACCOUNT)
+                    ?: CheckinGate.run("wpslingxi", HistoryStore.DEFAULT_ACCOUNT) {
+                        runBlocking { WpsLingxiCheckin.run(s.wpsLingxiCookie) }
+                    }
+            }
+        }
+        val mbReadyAll = isReady("mobook", s)
+        if (mbReadyAll) {
+            jobs.add {
+                doneOf("mobook", HistoryStore.DEFAULT_ACCOUNT)
+                    ?: CheckinGate.run("mobook", HistoryStore.DEFAULT_ACCOUNT) {
+                        runBlocking { MoBookCheckin.run(s.moBookToken) }
                     }
             }
         }
@@ -2449,6 +2575,27 @@ class LocalApi(private val ctx: Context) {
             store.upsert(day, r, HistoryStore.DEFAULT_ACCOUNT)
             results.put("qianfan", toJson(r, day))
         }
+        if (wcReadyAll) {
+            val i = idx++
+            val r = out.getOrNull(i) as? CheckinResult ?: CheckinResult(
+                "wpscomate", "fail", fallback(i, "缺少 Cookie：点「登录 WPS Comate」在站内登录一次"))
+            store.upsert(day, r, HistoryStore.DEFAULT_ACCOUNT)
+            results.put("wpscomate", toJson(r, day))
+        }
+        if (lxReadyAll) {
+            val i = idx++
+            val r = out.getOrNull(i) as? CheckinResult ?: CheckinResult(
+                "wpslingxi", "fail", fallback(i, "缺少 Cookie：点「登录 WPS 灵犀」在站内登录一次"))
+            store.upsert(day, r, HistoryStore.DEFAULT_ACCOUNT)
+            results.put("wpslingxi", toJson(r, day))
+        }
+        if (mbReadyAll) {
+            val i = idx++
+            val r = out.getOrNull(i) as? CheckinResult ?: CheckinResult(
+                "mobook", "fail", fallback(i, "缺少 token：点「登录墨宝」在站内登录一次"))
+            store.upsert(day, r, HistoryStore.DEFAULT_ACCOUNT)
+            results.put("mobook", toJson(r, day))
+        }
 
         // P3-5：原来 `extraN = results.length() - 2` 是「总家数减 2」，而
         // `results` 里 workbuddy 与 traesolo 都是无条件写入的，于是：
@@ -2458,6 +2605,7 @@ class LocalApi(private val ctx: Context) {
         val famKeys = listOf(
             "workbuddy", "traesolo", "qoder", "minimax", "huawei",
             "doubao", "zhipu", "qianfan",
+            "wpscomate", "wpslingxi", "mobook",
         ).filter { results.has(it) }
         val summary = when {
             wbList.size > 1 -> "本地签到完成（WorkBuddy ${wbList.size} 个账号 + 其他 ${famKeys.size - 1} 家）"
@@ -2859,6 +3007,34 @@ class LocalApi(private val ctx: Context) {
             return toJson(r0, day).toString()
         }
 
+        // 第一批补齐的三家：单账号纯 HTTP，凭据口径同 isReady。
+        if (key == "wpscomate" || key == "wpslingxi" || key == "mobook") {
+            if (!isReady(key, s)) {
+                val hint = when (key) {
+                    "wpscomate" -> "缺少 Cookie：点「登录 WPS Comate」在站内登录一次"
+                    "wpslingxi" -> "缺少 Cookie：点「登录 WPS 灵犀」在站内登录一次"
+                    else -> "缺少 token：点「登录墨宝」在站内登录一次"
+                }
+                return toJson(CheckinResult(key, "fail", hint, ""), day).toString()
+            }
+            val r0 = doneOf(key, HistoryStore.DEFAULT_ACCOUNT) ?: try {
+                CheckinGate.run(key, HistoryStore.DEFAULT_ACCOUNT, reuse = log) {
+                    runBlocking {
+                        when (key) {
+                            "wpscomate" -> WpsComateCheckin.run(s.wpsComateCookie)
+                            "wpslingxi" -> WpsLingxiCheckin.run(s.wpsLingxiCookie)
+                            else -> MoBookCheckin.run(s.moBookToken)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                CheckinResult(key, "fail",
+                    "签到异常：${e.message ?: e.javaClass.simpleName}", "")
+            }
+            if (log) store.upsert(day, r0, HistoryStore.DEFAULT_ACCOUNT)
+            return toJson(r0, day).toString()
+        }
+
         val mainKey = if (key == "workbuddy") wbAccountKey(s) else HistoryStore.DEFAULT_ACCOUNT
         val r = doneOf(key, mainKey) ?: CheckinGate.run(key, mainKey, reuse = log) {
             runBlocking {
@@ -3159,6 +3335,24 @@ class LocalApi(private val ctx: Context) {
                 .put("ready", qfOk)
                 .put("detail", if (!qfOk) "未登录（会跳过）"
                     else "Cookie 就绪 · csrftoken 已取"))
+
+            val wcOk = isReady("wpscomate", s)
+            provs.put(JSONObject().put("key", "wpscomate").put("label", "WPS Comate")
+                .put("ready", wcOk)
+                .put("detail", if (!wcOk) "未登录（会跳过）"
+                    else "Cookie 就绪 · ops 任务 606/1009"))
+
+            val lxOk = isReady("wpslingxi", s)
+            provs.put(JSONObject().put("key", "wpslingxi").put("label", "WPS 灵犀")
+                .put("ready", lxOk)
+                .put("detail", if (!lxOk) "未登录（会跳过）"
+                    else "Cookie 就绪 · 含每月体验版权益"))
+
+            val mbOk = isReady("mobook", s)
+            provs.put(JSONObject().put("key", "mobook").put("label", "墨宝")
+                .put("ready", mbOk)
+                .put("detail", if (!mbOk) "未登录（会跳过）"
+                    else "JWT 就绪 · 签到后回读确认"))
         }
         o.put("providers", provs)
         return o.toString()

@@ -38,10 +38,11 @@ jobs:
       # Gradle 缓存 + 失败时上传构建扫描；比手写 actions/cache 稳
       - uses: gradle/actions/setup-gradle@v4
 
-      # compileSdk 34：runner 自带 SDK 但平台版本不保证，显式装一次
-      - uses: android-actions/setup-android@v3
-      - name: Install SDK platform 34
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      # runner 自带 Android SDK（含 platform 34）；只用现成的，不额外装 cmdline-tools
+      - name: Show Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls "$ANDROID_SDK_ROOT/platforms" | tail -5
 
       # debug 变体：不需要 keystore.properties（release 才有签名配置，
       # 没有 keystore 时 signingConfig 会被跳过，打出来的是未签名包，不适合交付）

@@ -441,70 +441,39 @@ object CheckinRunner {
             }
         }
 
-        // WPS Comate（第一批补齐）：整串 Cookie + ops 网关 606/1009，纯 OkHttp。
-        // 判据是 Cookie 里有 wps_sid（游客态没有）；领奖后必须回读 received 才算签上。
-        if (s.wpsComateCookie.isNotBlank() && WpsComateCheckin.hasSession(s.wpsComateCookie)) {
-            val wcDone = store.doneResult(day, "wpscomate", HistoryStore.DEFAULT_ACCOUNT)
-            if (wcDone != null) {
-                results.add(wcDone)
-                keys.add(HistoryStore.DEFAULT_ACCOUNT)
-            } else {
-                onProgress("WPS Comate 签到中…")
-                val r = try {
-                    CheckinGate.runSuspend("wpscomate", HistoryStore.DEFAULT_ACCOUNT) {
-                        WpsComateCheckin.run(s.wpsComateCookie)
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "WPS Comate 签到异常", e)
-                    CheckinResult("wpscomate", "fail",
-                        "签到异常：${e.message ?: e.javaClass.simpleName}", "")
-                }
-                results.add(r)
-                keys.add(HistoryStore.DEFAULT_ACCOUNT)
+        // 第一批补齐的三家（WPS Comate / 灵犀 / 墨宝）：凭据型多账号。
+        // 主账号（设置页那组扁平字段）+ 账号库里的其它凭据，按整条凭据去重后逐个签 ——
+        // 口径与 LocalApi 完全一致：一份凭据 = 一个账号，主账号恒排第一、账号键 DEFAULT_ACCOUNT。
+        listOf("wpscomate", "wpslingxi", "mobook").forEach { ck ->
+            val credAccs = try { multiCred(ctx, s, ck) } catch (e: Exception) {
+                Log.e(TAG, "读取 $ck 账号列表失败", e); emptyList()
             }
-        }
-
-        // WPS 灵犀：整串 Cookie，任务中心 daily_check_in；附带每月体验版权益查询。
-        if (s.wpsLingxiCookie.isNotBlank() && WpsLingxiCheckin.hasSession(s.wpsLingxiCookie)) {
-            val lxDone = store.doneResult(day, "wpslingxi", HistoryStore.DEFAULT_ACCOUNT)
-            if (lxDone != null) {
-                results.add(lxDone)
-                keys.add(HistoryStore.DEFAULT_ACCOUNT)
-            } else {
-                onProgress("WPS 灵犀签到中…")
-                val r = try {
-                    CheckinGate.runSuspend("wpslingxi", HistoryStore.DEFAULT_ACCOUNT) {
-                        WpsLingxiCheckin.run(s.wpsLingxiCookie)
+            credAccs.forEach { acc ->
+                val cDone = store.doneResult(day, ck, acc.id)
+                if (cDone != null) {
+                    results.add(cDone)
+                    keys.add(acc.id)
+                } else {
+                    onProgress("${label(ck)}签到中…")
+                    val r = try {
+                        CheckinGate.runSuspend(ck, acc.id) { credRunOnce(ck, acc.cred) }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "${label(ck)} 签到异常", e)
+                        CheckinResult(ck, "fail",
+                            "签到异常：${e.message ?: e.javaClass.simpleName}", "")
                     }
-                } catch (e: Exception) {
-                    Log.e(TAG, "WPS 灵犀签到异常", e)
-                    CheckinResult("wpslingxi", "fail",
-                        "签到异常：${e.message ?: e.javaClass.simpleName}", "")
-                }
-                results.add(r)
-                keys.add(HistoryStore.DEFAULT_ACCOUNT)
-            }
-        }
-
-        // 墨宝 MoBook：JWT 当 authorization + session_id，签到后回读 checkinStatus。
-        if (s.moBookToken.isNotBlank() && MoBookCheckin.hasSession(s.moBookToken)) {
-            val mbDone = store.doneResult(day, "mobook", HistoryStore.DEFAULT_ACCOUNT)
-            if (mbDone != null) {
-                results.add(mbDone)
-                keys.add(HistoryStore.DEFAULT_ACCOUNT)
-            } else {
-                onProgress("墨宝签到中…")
-                val r = try {
-                    CheckinGate.runSuspend("mobook", HistoryStore.DEFAULT_ACCOUNT) {
-                        MoBookCheckin.run(s.moBookToken)
+                    results.add(r)
+                    keys.add(acc.id)
+                    if (acc.id != HistoryStore.DEFAULT_ACCOUNT) {
+                        try {
+                            CredAccountStore.of(ck)?.update(ctx, acc.copy(
+                                lastStatus = r.status, lastMessage = r.message,
+                                lastCheckAt = System.currentTimeMillis(),
+                                totalPoints = r.totalPoints, streakDays = r.streakDays,
+                                usedPoints = r.usedPoints))
+                        } catch (_: Exception) {}
                     }
-                } catch (e: Exception) {
-                    Log.e(TAG, "墨宝签到异常", e)
-                    CheckinResult("mobook", "fail",
-                        "签到异常：${e.message ?: e.javaClass.simpleName}", "")
                 }
-                results.add(r)
-                keys.add(HistoryStore.DEFAULT_ACCOUNT)
             }
         }
 
@@ -656,6 +625,36 @@ object CheckinRunner {
                 .forEach { out.add(it) }
         } catch (_: Exception) {}
         return out
+    }
+
+    /**
+     * 凭据型三家（WPS Comate / 灵犀 / 墨宝）的合并账号列表：主账号在前，其后按整条凭据去重。
+     *
+     * 与 LocalApi.credList 同一口径 —— 两条入口（手动签到 / 后台定时）算出不同的账号集合，
+     * 就会出现「页面上有卡、定时任务却不签它」这类问题（Trae 当年就踩过）。
+     */
+    private fun multiCred(ctx: Context, s: AppSettings, key: String): List<CredAccount> {
+        val out = mutableListOf<CredAccount>()
+        val main = when (key) {
+            "wpscomate" -> s.wpsComateCookie
+            "wpslingxi" -> s.wpsLingxiCookie
+            else -> s.moBookToken
+        }
+        if (main.isNotBlank()) out.add(CredAccount(id = HistoryStore.DEFAULT_ACCOUNT, cred = main))
+        try {
+            CredAccountStore.of(key)?.all(ctx)
+                ?.filter { it.cred.isNotBlank() }
+                ?.filter { acc -> out.none { it.cred == acc.cred } }
+                ?.forEach { out.add(it) }
+        } catch (_: Exception) {}
+        return out
+    }
+
+    /** 用一份凭据签一次（凭据型三家，与 LocalApi.credRunOnce 同一口径）。 */
+    private suspend fun credRunOnce(key: String, cred: String): CheckinResult = when (key) {
+        "wpscomate" -> WpsComateCheckin.run(cred)
+        "wpslingxi" -> WpsLingxiCheckin.run(cred)
+        else -> MoBookCheckin.run(cred)
     }
 
     // uid 优先（V2.78）：同一个 Trae 账号重新登录会换 token + 新 session，只有 JWT 里的

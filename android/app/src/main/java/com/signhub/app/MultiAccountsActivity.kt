@@ -21,18 +21,22 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 
 /**
- * Trae Solo / Qoder CN / MiniMax Code 的多账号管理页。
+ * Trae Solo / Qoder CN / MiniMax Code / 华为码道 / WPS Comate / WPS 灵犀 / 墨宝 的多账号管理页。
  *
  * WorkBuddy 早就有一条独立的多账号通道（WbAccountsActivity + WbAccountStore）。
- * 三家原来只有设置页里那一组扁平字段，等于只能一个账号。这个页面把
+ * 其余各家原来只有设置页里那一组扁平字段，等于只能一个账号。这个页面把
  * 「增删账号 / 一键全部签到」的能力补齐，视觉与 WbAccountsActivity 完全一致，
  * 只把「添加账号」的动作从 OAuth 换成各自已验证的登录通道：
  *
- *   Trae     -> LoginWebActivity(P_TRAE)：打开 trae.cn 读 X-Cloudide-Session
- *   Qoder CN -> LoginWebActivity(P_QD)  ：device flow 轮询拿 dt-/drt-
- *   MiniMax  -> LoginWebActivity(P_MM)  ：读 localStorage['_token']
+ *   Trae      -> LoginWebActivity(P_TRAE)：打开 trae.cn 读 X-Cloudide-Session
+ *   Qoder CN  -> LoginWebActivity(P_QD)  ：device flow 轮询拿 dt-/drt-
+ *   MiniMax   -> LoginWebActivity(P_MM)  ：读 localStorage['_token']
+ *   华为码道  -> LoginWebActivity(P_HW)  ：读 devclouddevuibjJ_SESSION_ID 会话 Cookie
+ *   WPS Comate-> LoginWebActivity(P_WC)  ：读 comate.wps.cn 的整站 Cookie（wps_sid）
+ *   WPS 灵犀  -> LoginWebActivity(P_LX)  ：读 lingxi.wps.cn 的整站 Cookie（wps_sid）
+ *   墨宝      -> LoginWebActivity(P_MB)  ：扫 localStorage/sessionStorage 里的 JWT
  *
- * 三家的凭据都从 LoginWebActivity 的「多账号通道」回来（EXTRA_TO_LIST = true），
+ * 各家的凭据都从 LoginWebActivity 的「多账号通道」回来（EXTRA_TO_LIST = true），
  * 由 LoginWebActivity 直接追加到对应的 *AccountStore，本页只负责刷新列表。
  */
 class MultiAccountsActivity : Activity() {
@@ -43,6 +47,9 @@ class MultiAccountsActivity : Activity() {
         const val P_QD = "qoder"
         const val P_MM = "minimax"
         const val P_HW = "huawei"
+        const val P_WC = "wpscomate"
+        const val P_LX = "wpslingxi"
+        const val P_MB = "mobook"
     }
 
     private lateinit var provider: String
@@ -69,24 +76,35 @@ class MultiAccountsActivity : Activity() {
         P_TRAE -> "TRAE SOLO ACCOUNTS"
         P_QD -> "QODER CN ACCOUNTS"
         P_HW -> "HUAWEI CODEARTS ACCOUNTS"
+        P_WC -> "WPS COMATE ACCOUNTS"
+        P_LX -> "WPS LINGXI ACCOUNTS"
+        P_MB -> "MOBOOK ACCOUNTS"
         else -> "MINIMAX CODE ACCOUNTS"
     }
     private val subtitle: String get() = when (provider) {
         P_TRAE -> "网页登录 · 每账号独立签到 · 后台遍历"
         P_QD -> "device flow 登录 · drt- 自动续期 · 后台遍历"
         P_HW -> "站内登录 · 每账号一份 Cookie · 后台遍历"
+        P_WC, P_LX -> "站内登录 · 每账号一份 Cookie · 后台遍历"
+        P_MB -> "站内登录 · 每账号一条 JWT · 后台遍历"
         else -> "网页登录 · 每账号独立签到 · 后台遍历"
     }
     private val loginProvider: String get() = when (provider) {
         P_TRAE -> LoginWebActivity.P_TRAE
         P_QD -> LoginWebActivity.P_QD
         P_HW -> LoginWebActivity.P_HW
+        P_WC -> LoginWebActivity.P_WC
+        P_LX -> LoginWebActivity.P_LX
+        P_MB -> LoginWebActivity.P_MB
         else -> LoginWebActivity.P_MM
     }
     private val emptyHint: String get() = when (provider) {
         P_TRAE -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存 X-Cloudide-Session（约 14 天，可自动续期）；每日定时会在后台遍历所有账号签到。"
         P_QD -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存 drt- 开头的 refreshToken（有效期一年，可反复续期），只填它也能长期签到。"
         P_HW -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存整条会话 Cookie（含 devclouddevuibjJ_SESSION_ID）；\n华为的会话 Cookie 静置 30~60 分钟会过期，过期后重新添加一次即可。"
+        P_WC -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存 comate.wps.cn 的整站 Cookie（判据 wps_sid）；每日定时会在后台遍历所有账号签到。"
+        P_LX -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存 lingxi.wps.cn 的整站 Cookie（判据 wps_sid）；每月体验版权益仍按原口径处理。"
+        P_MB -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存一条 JWT（同时当 authorization 与 session_id）；每日定时会在后台遍历所有账号签到。"
         else -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存 mmoat_ 开头的 accessToken；每日定时会在后台遍历所有账号签到。"
     }
 
@@ -99,7 +117,7 @@ class MultiAccountsActivity : Activity() {
         // 调用方已在 app.js 改成走 openAccounts()，这里再加一道兜底。
         val rawProvider = intent.getStringExtra(EXTRA_PROVIDER) ?: P_TRAE
         provider = when (rawProvider) {
-            P_TRAE, P_QD, P_MM, P_HW -> rawProvider
+            P_TRAE, P_QD, P_MM, P_HW, P_WC, P_LX, P_MB -> rawProvider
             else -> P_TRAE
         }
 
@@ -290,6 +308,11 @@ class MultiAccountsActivity : Activity() {
         P_HW -> HwAccountStore.all(this).map {
             Row(it.id, it.displayName(), it.metaLine(), it.lastStatus, it.lastMessage, it.totalPoints, it.usedPoints)
         }
+        // 凭据型三家共用一份存储实现，副标题写成「Cookie 128 字符」这种，便于判断凭据是否太短
+        P_WC, P_LX, P_MB -> CredAccountStore.of(provider)?.all(this).orEmpty().map {
+            Row(it.id, it.displayName(), it.metaLine(if (provider == P_MB) "token" else "Cookie"),
+                it.lastStatus, it.lastMessage, it.totalPoints, it.usedPoints)
+        }
         else -> MmAccountStore.all(this).map {
             Row(it.id, it.displayName(), it.metaLine(), it.lastStatus, it.lastMessage, it.totalPoints, it.usedPoints)
         }
@@ -431,23 +454,37 @@ class MultiAccountsActivity : Activity() {
                 "通常还有 agencyID 与 devclouddevuibjtcftk）。\n" +
                 "浏览器 F12 → Application → Cookies 里整行复制即可。\n" +
                 "注意：华为的会话 Cookie 静置 30~60 分钟会过期。"
+            P_WC -> "填 comate.wps.cn 的整站 Cookie（必须含 wps_sid）。\n" +
+                "浏览器 F12 → Application → Cookies 里整行复制即可。\n" +
+                "同一份 Cookie 重复添加不会新增账号（按整条凭据判重）。"
+            P_LX -> "填 lingxi.wps.cn 的整站 Cookie（必须含 wps_sid）。\n" +
+                "浏览器 F12 → Application → Cookies 里整行复制即可。\n" +
+                "同一份 Cookie 重复添加不会新增账号（按整条凭据判重）。"
+            P_MB -> "填墨宝的 JWT（eyJ 开头、两段点、共三段）。\n" +
+                "浏览器 F12 → Application → Local Storage 里找 eyJ 开头的值整条复制。\n" +
+                "这条 JWT 同时当 authorization 与 session_id 用。"
             else -> "填 mmoat_ 开头的 accessToken（约 60 个字符）。"
         }
         val f1 = when (provider) {
             P_TRAE -> "X-Cloudide-Session 或 Cloud-IDE-Token"
             P_QD -> "drt- 开头的 refreshToken（推荐）"
             P_HW -> "整串会话 Cookie"
+            P_WC -> "comate.wps.cn 的整串 Cookie"
+            P_LX -> "lingxi.wps.cn 的整串 Cookie"
+            P_MB -> "墨宝的 JWT"
             else -> "mmoat_ 开头的 accessToken"
         }
         val f2 = when (provider) {
             P_TRAE -> "设备号 x-device-id（可选，16 位数字）"
             P_QD -> "dt- 开头的 accessToken（可选）"
             P_HW -> "备注（可选，留空则显示 Cookie 短码）"
+            P_WC, P_LX -> "备注（可选，留空则显示 Cookie 短码）"
+            P_MB -> "备注（可选，留空则显示 token 短码）"
             else -> "user_id（可选）"
         }
         val f3 = when (provider) {
             P_MM -> "device_id（可选）"
-            P_HW -> "（留空即可）"
+            P_HW, P_WC, P_LX, P_MB -> "（留空即可）"
             else -> "备注（可选）"
         }
 
@@ -473,6 +510,8 @@ class MultiAccountsActivity : Activity() {
             val alias = when (provider) {
                 // 华为的第二栏本来就是「备注」，第三栏是占位；沿用老位置别让用户改习惯
                 P_HW -> b.trim().take(24)
+                // 凭据型三家同理：第二栏是备注
+                P_WC, P_LX, P_MB -> b.trim().take(24)
                 // MiniMax 的第三栏是 device_id，别名在第四栏
                 P_MM -> v.getOrElse(3) { "" }.trim().take(24)
                 else -> c.trim().take(24)
@@ -523,6 +562,12 @@ class MultiAccountsActivity : Activity() {
                     // 留空表示「判断不了」，isReady 按可用处理，不冤枉用户。
                     if (a.contains("agencyID=")) HwVerified.set(this, a, true)
                 }
+                // 凭据型三家：一份凭据 = 一个账号，id 由凭据内容哈希而来（同凭据永不新增）
+                P_WC, P_LX, P_MB -> CredAccountStore.of(provider)?.upsert(this, CredAccount(
+                    id = AccountIds.stable(a),
+                    cred = a,
+                    alias = alias,
+                ))
                 else -> MmAccountStore.upsert(this, MmAccount(
                     id = AccountIds.stable(a, if (b.matches(Regex("\\d+"))) b else ""),
                     token = a, userId = if (b.matches(Regex("\\d+"))) b else "",
@@ -575,6 +620,42 @@ class MultiAccountsActivity : Activity() {
         runBlocking { SettingsStore.flow(this@MultiAccountsActivity).first().hwPortalCookie }
     } catch (_: Exception) {
         ""
+    }
+
+    /**
+     * 凭据型三家（WPS Comate / WPS 灵犀 / 墨宝）里按 id 找账号，连它所属的库一起返回。
+     *
+     * 三家的凭据模型相同（一份凭据 = 一个账号、无续期、无附加字段），所以都走
+     * [CredAccountStore]；「哪个库」由 [provider] 决定，找不到返回 null。
+     */
+    private fun credAcc(id: String): Pair<CredAccountStore, CredAccount>? {
+        val st = CredAccountStore.of(provider) ?: return null
+        val acc = st.all(this).firstOrNull { it.id == id } ?: return null
+        return st to acc
+    }
+
+    /**
+     * 签一个凭据型账号：打上游 → 回写账号卡状态 → 落历史库，返回结果。
+     *
+     * [checkOne] 与 [checkAll] 共用这一份，免得两处各抄一遍、日后走岔（H1 就是这么来的）。
+     */
+    private fun checkCredOne(st: CredAccountStore, acc: CredAccount): CheckinResult {
+        val r = CheckinGate.run(provider, acc.id) {
+            runBlocking {
+                when (provider) {
+                    P_WC -> WpsComateCheckin.run(acc.cred)
+                    P_LX -> WpsLingxiCheckin.run(acc.cred)
+                    else -> MoBookCheckin.run(acc.cred)
+                }
+            }
+        }
+        st.update(this, acc.copy(
+            lastStatus = r.status, lastMessage = r.message,
+            lastCheckAt = System.currentTimeMillis(),
+            totalPoints = r.totalPoints, streakDays = r.streakDays,
+            usedPoints = r.usedPoints))
+        saveRecord(r, acc.id)
+        return r
     }
 
     private fun checkOne(id: String, name: String) {
@@ -650,6 +731,11 @@ class MultiAccountsActivity : Activity() {
                         saveRecord(r, acc.id)
                         r.message
                     }
+                }
+                P_WC, P_LX, P_MB -> {
+                    val pair = credAcc(id)
+                    if (pair == null) "账号不存在"
+                    else checkCredOne(pair.first, pair.second).message
                 }
                 else -> {
                     val acc = MmAccountStore.all(this).firstOrNull { it.id == id }
@@ -770,6 +856,13 @@ class MultiAccountsActivity : Activity() {
                             r.status == "success" || r.status == "already"
                         }
                     }
+                    P_WC, P_LX, P_MB -> {
+                        val pair = credAcc(acc.id)
+                        if (pair == null) false else {
+                            val r = checkCredOne(pair.first, pair.second)
+                            r.status == "success" || r.status == "already"
+                        }
+                    }
                     else -> {
                         val a = MmAccountStore.all(this).firstOrNull { it.id == acc.id }
                         if (a == null) false else {
@@ -830,6 +923,9 @@ class MultiAccountsActivity : Activity() {
                 P_HW -> HwAccountStore.all(this).firstOrNull { it.id == id }?.let {
                     HwAccountStore.update(this, it.copy(alias = alias)); true
                 } ?: false
+                P_WC, P_LX, P_MB -> credAcc(id)?.let { (st, acc) ->
+                    st.update(this, acc.copy(alias = alias)); true
+                } ?: false
                 else -> MmAccountStore.all(this).firstOrNull { it.id == id }?.let {
                     MmAccountStore.update(this, it.copy(alias = alias)); true
                 } ?: false
@@ -848,6 +944,8 @@ class MultiAccountsActivity : Activity() {
         P_TRAE -> TraeAccountStore.all(this).firstOrNull { it.id == id }?.copy(alias = "")?.displayName() ?: ""
         P_QD -> QoderAccountStore.all(this).firstOrNull { it.id == id }?.copy(alias = "")?.displayName() ?: ""
         P_HW -> HwAccountStore.all(this).firstOrNull { it.id == id }?.copy(alias = "")?.displayName() ?: ""
+        P_WC, P_LX, P_MB -> CredAccountStore.of(provider)?.all(this)?.firstOrNull { it.id == id }
+            ?.copy(alias = "")?.displayName() ?: ""
         else -> MmAccountStore.all(this).firstOrNull { it.id == id }?.copy(alias = "")?.displayName() ?: ""
     }
 
@@ -875,6 +973,7 @@ class MultiAccountsActivity : Activity() {
                     }
                     HwAccountStore.remove(this, id)
                 }
+                P_WC, P_LX, P_MB -> CredAccountStore.of(provider)?.remove(this, id)
                 else -> MmAccountStore.remove(this, id)
             }
             refreshList()

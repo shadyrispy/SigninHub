@@ -1891,10 +1891,11 @@
     // 换号就是新增一条，不再是覆盖。
     //
     // 智谱清言 / 百度千帆是单账号 provider（多账号列表 MultiAccountsActivity 只认
-    // traesolo / qoder / minimax，其余一律落 else 分支当 MiniMax 处理 —— 那正是
-    // workbuddy 曾经踩过的 bug），所以这里**不给**它们渲染「多账号管理」按钮。
-    const singleOnly = key === "zhipu" || key === "qianfan"
-      || key === "wpscomate" || key === "wpslingxi" || key === "mobook";
+    // traesolo / qoder / minimax / huawei / wpscomate / wpslingxi / mobook，其余一律落
+    // else 分支当 MiniMax 处理 —— 那正是 workbuddy 曾经踩过的 bug），所以这里
+    // **不给**它们渲染「多账号管理」按钮。
+    // WPS Comate / WPS 灵犀 / 墨宝 三家已接凭据型多账号（CredAccountStore），故不再列在此处。
+    const singleOnly = key === "zhipu" || key === "qianfan";
     const multiBtn = singleOnly ? "" : `<button class="lg-multi" type="button" data-lg-act="multi">
         <span class="lg-ico">${iconHTML(key)}</span>
         <span class="lg-txt">多账号管理</span>

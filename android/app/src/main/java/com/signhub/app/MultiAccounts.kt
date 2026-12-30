@@ -866,3 +866,167 @@ object HwAccountStore {
         save(ctx, all(ctx).filter { it.id != id })
     }
 }
+
+// ──────────────── 凭据型账号：WPS Comate / WPS 灵犀 / 墨宝 ────────────────
+
+/**
+ * 一个「一份凭据 = 一个账号」的账号。
+ *
+ * 这三家的凭据都是单字段：WPS 两家是整站 Cookie（判据 `wps_sid`），墨宝是一条 JWT
+ * （同时当 `authorization` 与 `session_id`）。没有 userId、设备号这类附加字段，
+ * 所以不必各写一份数据类 —— 三家用同一个类、各配一个 [CredAccountStore] 实例
+ * （只有 SharedPreferences 文件名不同）即可。
+ *
+ * 与另外四家同一套规矩：凭据落盘前过 [SecretBox]，解不开时靠 [credRaw] 原样写回
+ * （N1，BUGS-v2.1：Keystore 短暂不可用时不能把旧密文写没）。
+ */
+data class CredAccount(
+    val id: String,
+    /** 解密后的凭据（Cookie / JWT），只在内存里出现。 */
+    val cred: String = "",
+    val lastStatus: String = "",
+    val lastMessage: String = "",
+    val lastCheckAt: Long = 0L,
+    val totalPoints: Int = -1,
+    val streakDays: Int = -1,
+    val usedPoints: Int = -1,
+    /** 读进来的原始密文，用于「解不开时原样写回」，见 [MmAccount.credRaw] 同名字段的注释。 */
+    val credRaw: String = "",
+    val nickname: String = "",
+    val alias: String = "",
+) {
+    /**
+     * 显示名。
+     *
+     * 三家都没有可读的昵称接口（网页登录也不回名字），默认退到账号 id 的短码：
+     * id 由凭据内容哈希而来（[AccountIds.stable]），同一份凭据永远是同一个短码，
+     * 用户在列表里至少能分辨「这是哪个号」，也能改名（[alias]）。
+     */
+    fun displayName(): String = when {
+        alias.isNotBlank() -> alias
+        nickname.isNotBlank() -> nickname
+        else -> "账号 " + id.removePrefix("acc-").take(6).ifBlank { "－" }
+    }
+
+    /** 副标题：写明凭据种类与长度，用来判断「这份 Cookie 是不是短得不像登录态」。 */
+    fun metaLine(kind: String = "凭据"): String =
+        if (cred.isBlank()) "" else "$kind ${cred.length} 字符"
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("cred", SecretBox.encryptKeep(cred, credRaw))
+        put("lastStatus", lastStatus); put("lastMessage", lastMessage)
+        put("lastCheckAt", lastCheckAt); put("totalPoints", totalPoints)
+        put("streakDays", streakDays); put("usedPoints", usedPoints)
+        put("nickname", nickname); put("alias", alias)
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): CredAccount {
+            val raw = o.optString("cred", "")
+            val c = SecretBox.decryptOrEmpty(raw)
+            return CredAccount(
+                // 缺 id 时用凭据内容哈希兜底（绝不用当前时间，见 AccountIds.stable）
+                id = o.optString("id", "").ifBlank { AccountIds.stable(c) },
+                cred = c,
+                lastStatus = o.optString("lastStatus", ""),
+                lastMessage = o.optString("lastMessage", ""),
+                lastCheckAt = o.optLong("lastCheckAt", 0L),
+                totalPoints = o.optInt("totalPoints", -1),
+                streakDays = o.optInt("streakDays", -1),
+                usedPoints = o.optInt("usedPoints", -1),
+                credRaw = raw,
+                nickname = o.optString("nickname", ""),
+                alias = o.optString("alias", ""),
+            )
+        }
+    }
+}
+
+/**
+ * 凭据型账号列表：一个 SharedPreferences 文件存一个 JSONArray，键固定 `"list"`。
+ *
+ * 与 [MmAccountStore] 完全同构，只是三家共用一个实现（pref 名由构造参数给）。
+ * 判重取向与别家一致：**凭据完全相同才算同一个人**，宁可多签一次也不漏签。
+ */
+class CredAccountStore(private val pref: String) {
+    private val key = "list"
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(pref, Context.MODE_PRIVATE)
+
+    fun all(ctx: Context): MutableList<CredAccount> {
+        val raw = prefs(ctx).getString(key, "") ?: return mutableListOf()
+        if (raw.isBlank()) return mutableListOf()
+        return try {
+            val arr = JSONArray(raw)
+            val out = mutableListOf<CredAccount>()
+            for (i in 0 until arr.length()) {
+                arr.optJSONObject(i)?.let { out.add(CredAccount.fromJson(it)) }
+            }
+            out
+        } catch (e: Exception) {
+            // 解析不了也绝不覆盖：先把原文另存一份，再返回空表
+            Log.e("CredAccountStore", "账号列表解析失败（$pref），原文已另存", e)
+            prefs(ctx).edit().putString(key + "_broken", raw).apply()
+            mutableListOf()
+        }
+    }
+
+    fun save(ctx: Context, list: List<CredAccount>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(it.toJson()) }
+        prefs(ctx).edit().putString(key, arr.toString()).commit()
+    }
+
+    /** 按凭据判重：同一份 Cookie / JWT 再加一次不算新账号，且保留历史状态与自定义名。 */
+    fun upsert(ctx: Context, acc: CredAccount): CredAccount {
+        val list = all(ctx)
+        val idx = list.indexOfFirst { acc.cred.isNotBlank() && it.cred == acc.cred }
+        val saved = if (idx >= 0) {
+            val old = list[idx]
+            acc.copy(
+                id = old.id,
+                cred = acc.cred.ifBlank { old.cred },
+                // 同上（N1）：凭据为空时保留旧密文，避免「写回一条空串」把账号写废
+                credRaw = if (acc.cred.isBlank()) old.credRaw else acc.credRaw,
+                lastStatus = old.lastStatus, lastMessage = old.lastMessage,
+                lastCheckAt = old.lastCheckAt, totalPoints = old.totalPoints,
+                streakDays = old.streakDays, usedPoints = old.usedPoints,
+                nickname = acc.nickname.ifBlank { old.nickname },
+                alias = acc.alias.ifBlank { old.alias },
+            ).also { list[idx] = it }
+        } else {
+            list.add(acc)
+            acc
+        }
+        save(ctx, list)
+        return saved
+    }
+
+    fun update(ctx: Context, acc: CredAccount) {
+        val list = all(ctx)
+        val idx = list.indexOfFirst { it.id == acc.id }
+        if (idx >= 0) { list[idx] = acc; save(ctx, list) }
+    }
+
+    fun remove(ctx: Context, id: String) {
+        save(ctx, all(ctx).filter { it.id != id })
+    }
+
+    companion object {
+        /** WPS Comate：整站 Cookie，判据 `wps_sid`。 */
+        val wpsComate = CredAccountStore("wpscomate_accounts")
+        /** WPS 灵犀：整站 Cookie，判据 `wps_sid`。 */
+        val wpsLingxi = CredAccountStore("wpslingxi_accounts")
+        /** 墨宝：JWT，同时当 `authorization` 与 `session_id`。 */
+        val moBook = CredAccountStore("mobook_accounts")
+
+        /** provider 名 → 账号库；不是凭据型三家返回 null（调用方据此走别家分支）。 */
+        fun of(provider: String): CredAccountStore? = when (provider) {
+            "wpscomate" -> wpsComate
+            "wpslingxi" -> wpsLingxi
+            "mobook" -> moBook
+            else -> null
+        }
+    }
+}

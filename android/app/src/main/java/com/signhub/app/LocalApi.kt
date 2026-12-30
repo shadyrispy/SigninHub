@@ -604,6 +604,66 @@ class LocalApi(private val ctx: Context) {
         return out
     }
 
+    // ── 凭据型多账号：WPS Comate / WPS 灵犀 / 墨宝 ────────────────────────
+    //
+    // 三家都是「一份凭据 = 一个账号」，凭据是单字段（WPS 两家整站 Cookie、墨宝一条 JWT）。
+    // 主账号仍然是设置页那组扁平字段（账号键 DEFAULT_ACCOUNT，恒排第一），其余在
+    // CredAccountStore 里。合并口径与 Trae / Qoder / MiniMax 完全一致：主账号在前、
+    // 同凭据不重复签，所以「应签账号数」= 这个列表的长度。
+
+    /** 设置页里那家的「主账号」凭据。 */
+    private fun credMainOf(key: String, s: AppSettings): String = when (key) {
+        "wpscomate" -> s.wpsComateCookie
+        "wpslingxi" -> s.wpsLingxiCookie
+        "mobook" -> s.moBookToken
+        else -> ""
+    }
+
+    /** 凭据的名称，只用于文案。 */
+    private fun credKind(key: String): String = if (key == "mobook") "token" else "Cookie"
+
+    /** 没有任何凭据时的提示（与 isReady 的口径一致）。 */
+    private fun credHint(key: String): String = when (key) {
+        "wpscomate" -> "缺少 Cookie：点「登录 WPS Comate」在站内登录一次"
+        "wpslingxi" -> "缺少 Cookie：点「登录 WPS 灵犀」在站内登录一次"
+        else -> "缺少 token：点「登录墨宝」在站内登录一次"
+    }
+
+    /** 这份凭据在结构上像不像一份登录态（只看形状，不联网）。 */
+    private fun credHasSession(key: String, cred: String): Boolean = when (key) {
+        "wpscomate" -> WpsComateCheckin.hasSession(cred)
+        "wpslingxi" -> WpsLingxiCheckin.hasSession(cred)
+        "mobook" -> MoBookCheckin.hasSession(cred)
+        else -> false
+    }
+
+    /** 用一份凭据签一次（纯 HTTP，不落库）。 */
+    private suspend fun credRunOnce(key: String, cred: String): CheckinResult = when (key) {
+        "wpscomate" -> WpsComateCheckin.run(cred)
+        "wpslingxi" -> WpsLingxiCheckin.run(cred)
+        else -> MoBookCheckin.run(cred)
+    }
+
+    /**
+     * 合并视图：主账号排第一，其后是账号库里凭据不同的账号。
+     *
+     * 与 [mmList] 一样「宁可多签一次，也不把两个真账号判成一个」：只按整条凭据判重。
+     */
+    private fun credList(key: String, s: AppSettings): List<CredAccount> {
+        val out = mutableListOf<CredAccount>()
+        val main = credMainOf(key, s)
+        if (main.isNotBlank()) out.add(CredAccount(id = HistoryStore.DEFAULT_ACCOUNT, cred = main))
+        val st = CredAccountStore.of(key) ?: return out
+        runCatching { st.all(ctx) }.getOrDefault(mutableListOf())
+            .filter { it.cred.isNotBlank() }
+            .filter { acc -> out.none { it.cred == acc.cred } }
+            .forEach { out.add(it) }
+        return out
+    }
+
+    /** 配置页 detail：多账号时前面带上账号数（与华为码道同一写法）。 */
+    private fun credDetail(n: Int, tail: String): String = if (n > 1) "$n 个账号 · $tail" else tail
+
     /**
      * 华为码道账号列表（用户 m24258：华为新增多账号）。
      *
@@ -878,6 +938,37 @@ class LocalApi(private val ctx: Context) {
                 ready = dbReady, issues = dbIssues,
                 rec = recs["doubao"], day = day, acctCount = if (dbReady) 1 else 0,
                 accts = if (dbReady) listOf(AcctRef(key = HistoryStore.DEFAULT_ACCOUNT, label = "主账号", sub = "doubao.com")) else emptyList(),
+            ))
+        }
+
+        // 第一批补齐的三家（docs/SITE-MATRIX.md §4）：凭据型多账号，每家一张卡、
+        // 有几个账号就堆几张（与 Trae / Qoder / MiniMax 同一套 accts 口径）。
+        //
+        // 账号列表以 credList 为准、不靠当天记录反推（用户 m16298）：刚登录还没签的
+        // 账号也要立刻有卡。主账号恒排第一，与选择顺序、签到落库顺序都无关。
+        listOf(
+            Triple("wpscomate", "WPS Comate", "comate.wps.cn"),
+            Triple("wpslingxi", "WPS 灵犀", "lingxi.wps.cn"),
+            Triple("mobook", "墨宝", "mobook.me"),
+        ).forEach { (pk, plabel, phost) ->
+            val accs = credList(pk, s)
+            val ok = accs.any { credHasSession(pk, it.cred) }
+            val kind = credKind(pk)
+            val issues = buildList {
+                if (accs.isEmpty()) add(credHint(pk))
+                else if (!ok) add("$kind 里没有有效登录态（WPS 看 wps_sid、墨宝看 JWT）：请重新登录一次")
+            }
+            rows.put(providerRow(
+                key = pk, label = plabel, mode = pk,
+                ready = ok, issues = issues,
+                rec = recs[pk], day = day, acctCount = accs.size,
+                accts = accs.map { a ->
+                    AcctRef(
+                        key = acctKey(a.id),
+                        label = if (a.id == HistoryStore.DEFAULT_ACCOUNT) "主账号" else a.displayName(),
+                        sub = a.metaLine(kind).ifBlank { phost },
+                    )
+                },
             ))
         }
 
@@ -1893,6 +1984,8 @@ class LocalApi(private val ctx: Context) {
                 put("reachable", ok)
                 put("auth_ok", ok)
                 put("cookie_len", ck.length)
+                // 多账号：这里探的是设置页那组主账号，账号总数一并报出（卡片数与它对齐）
+                put("accounts", credList("wpscomate", s).size)
                 put("issues", JSONArray().apply {
                     if (ck.isBlank()) put("缺少 Cookie：点「登录 WPS Comate」在站内登录一次即可自动采集")
                     else if (!ok) put("Cookie 里没有 wps_sid：这是游客态，请重新登录一次")
@@ -1904,6 +1997,7 @@ class LocalApi(private val ctx: Context) {
                 put("reachable", ok)
                 put("auth_ok", ok)
                 put("cookie_len", ck.length)
+                put("accounts", credList("wpslingxi", s).size)
                 put("issues", JSONArray().apply {
                     if (ck.isBlank()) put("缺少 Cookie：点「登录 WPS 灵犀」在站内登录一次即可自动采集")
                     else if (!ok) put("Cookie 里没有 wps_sid：这是游客态，请重新登录一次")
@@ -1915,6 +2009,7 @@ class LocalApi(private val ctx: Context) {
                 put("reachable", ok)
                 put("auth_ok", ok)
                 put("token_len", tk.length)
+                put("accounts", credList("mobook", s).size)
                 put("issues", JSONArray().apply {
                     if (tk.isBlank()) put("缺少 token：点「登录墨宝」在站内登录一次即可自动采集")
                     else if (!ok) put("这份 token 解不出 userId/appId：不是墨宝 JWT 或已失效")
@@ -1965,6 +2060,11 @@ class LocalApi(private val ctx: Context) {
         // 三处口径不一致就会出现「isReady 说没配好、allOkOf 又要求 1 条记录」的死结。
         val hwExpect = hwList(s).count { hwUsable(it.cookie) }
 
+        // 凭据型三家（多账号）：应签账号数 = 合并列表长度，与 checkinAll 派发的 job 数一一对应
+        val wcExpect = credList("wpscomate", s).size
+        val lxExpect = credList("wpslingxi", s).size
+        val mbExpect = credList("mobook", s).size
+
         var active = 0
         if (isReady("workbuddy", s)) { active++; if (!allOkOf("workbuddy", wbExpect)) return false }
         if (isReady("traesolo", s)) { active++; if (!allOkOf("traesolo", traeExpect)) return false }
@@ -1976,9 +2076,9 @@ class LocalApi(private val ctx: Context) {
         if (DoubaoWebCheckin.ENABLED && isReady("doubao", s)) { active++; if (!allOkOf("doubao", 1)) return false }
         if (isReady("zhipu", s)) { active++; if (!allOkOf("zhipu", 1)) return false }
         if (isReady("qianfan", s)) { active++; if (!allOkOf("qianfan", 1)) return false }
-        if (isReady("wpscomate", s)) { active++; if (!allOkOf("wpscomate", 1)) return false }
-        if (isReady("wpslingxi", s)) { active++; if (!allOkOf("wpslingxi", 1)) return false }
-        if (isReady("mobook", s)) { active++; if (!allOkOf("mobook", 1)) return false }
+        if (isReady("wpscomate", s)) { active++; if (!allOkOf("wpscomate", wcExpect)) return false }
+        if (isReady("wpslingxi", s)) { active++; if (!allOkOf("wpslingxi", lxExpect)) return false }
+        if (isReady("mobook", s)) { active++; if (!allOkOf("mobook", mbExpect)) return false }
         return active > 0
     }
 
@@ -2008,9 +2108,8 @@ class LocalApi(private val ctx: Context) {
             s.dbCookie.isNotBlank() && DoubaoWebCheckin.hasSession(s.dbCookie)
         "zhipu" -> s.zpCookie.isNotBlank() && ZhipuCheckin.hasSession(s.zpCookie)
         "qianfan" -> s.qfCookie.isNotBlank() && DumateCheckin.hasSession(s.qfCookie)
-        "wpscomate" -> s.wpsComateCookie.isNotBlank() && WpsComateCheckin.hasSession(s.wpsComateCookie)
-        "wpslingxi" -> s.wpsLingxiCookie.isNotBlank() && WpsLingxiCheckin.hasSession(s.wpsLingxiCookie)
-        "mobook" -> s.moBookToken.isNotBlank() && MoBookCheckin.hasSession(s.moBookToken)
+        // 凭据型三家（多账号）：列表里任一账号的凭据形状可用即算就绪。
+        "wpscomate", "wpslingxi", "mobook" -> credList(key, s).any { credHasSession(key, it.cred) }
         else -> false
     }
 
@@ -2266,32 +2365,29 @@ class LocalApi(private val ctx: Context) {
             }
         }
 
-        // 6e) 第一批补齐的三家：单账号纯 HTTP，判据与 isReady 一致。
-        val wcReadyAll = isReady("wpscomate", s)
-        if (wcReadyAll) {
-            jobs.add {
-                doneOf("wpscomate", HistoryStore.DEFAULT_ACCOUNT)
-                    ?: CheckinGate.run("wpscomate", HistoryStore.DEFAULT_ACCOUNT) {
-                        runBlocking { WpsComateCheckin.run(s.wpsComateCookie) }
-                    }
-            }
-        }
-        val lxReadyAll = isReady("wpslingxi", s)
-        if (lxReadyAll) {
-            jobs.add {
-                doneOf("wpslingxi", HistoryStore.DEFAULT_ACCOUNT)
-                    ?: CheckinGate.run("wpslingxi", HistoryStore.DEFAULT_ACCOUNT) {
-                        runBlocking { WpsLingxiCheckin.run(s.wpsLingxiCookie) }
-                    }
-            }
-        }
-        val mbReadyAll = isReady("mobook", s)
-        if (mbReadyAll) {
-            jobs.add {
-                doneOf("mobook", HistoryStore.DEFAULT_ACCOUNT)
-                    ?: CheckinGate.run("mobook", HistoryStore.DEFAULT_ACCOUNT) {
-                        runBlocking { MoBookCheckin.run(s.moBookToken) }
-                    }
+        // 6e) 第一批补齐的三家：凭据型多账号，每个账号一个 job。
+        //
+        // 派发口径与 allDoneToday 的应签账号数严格一致（都取 credList 的长度）：
+        // 结构上不像登录态的凭据不联网，直接在 job 里产出 fail —— 否则那个账号
+        // 永远「待签」，而 allDoneToday 按账号数判完成，会永远判不完成。
+        val credJobs = listOf("wpscomate", "wpslingxi", "mobook").associateWith { credList(it, s) }
+        credJobs.forEach { (ck, caccs) ->
+            // 整家都没就绪（一个形状正确的凭据都没有）时整家跳过，与 status() 的
+            // 「未就绪（会跳过）」文案一致；有就绪账号时才逐账号派发。
+            if (!isReady(ck, s)) return@forEach
+            caccs.forEach { acc ->
+                jobs.add {
+                    doneOf(ck, acctKey(acc.id))
+                        ?: if (!credHasSession(ck, acc.cred)) {
+                            CheckinResult(
+                                ck, "fail",
+                                "这份${credKind(ck)}不是有效登录态：请在站内重新登录一次", "")
+                        } else {
+                            CheckinGate.run(ck, acctKey(acc.id)) {
+                                runBlocking { credRunOnce(ck, acc.cred) }
+                            }
+                        }
+                }
             }
         }
 
@@ -2575,26 +2671,28 @@ class LocalApi(private val ctx: Context) {
             store.upsert(day, r, HistoryStore.DEFAULT_ACCOUNT)
             results.put("qianfan", toJson(r, day))
         }
-        if (wcReadyAll) {
-            val i = idx++
-            val r = out.getOrNull(i) as? CheckinResult ?: CheckinResult(
-                "wpscomate", "fail", fallback(i, "缺少 Cookie：点「登录 WPS Comate」在站内登录一次"))
-            store.upsert(day, r, HistoryStore.DEFAULT_ACCOUNT)
-            results.put("wpscomate", toJson(r, day))
-        }
-        if (lxReadyAll) {
-            val i = idx++
-            val r = out.getOrNull(i) as? CheckinResult ?: CheckinResult(
-                "wpslingxi", "fail", fallback(i, "缺少 Cookie：点「登录 WPS 灵犀」在站内登录一次"))
-            store.upsert(day, r, HistoryStore.DEFAULT_ACCOUNT)
-            results.put("wpslingxi", toJson(r, day))
-        }
-        if (mbReadyAll) {
-            val i = idx++
-            val r = out.getOrNull(i) as? CheckinResult ?: CheckinResult(
-                "mobook", "fail", fallback(i, "缺少 token：点「登录墨宝」在站内登录一次"))
-            store.upsert(day, r, HistoryStore.DEFAULT_ACCOUNT)
-            results.put("mobook", toJson(r, day))
+        // 凭据型三家：逐账号落库（账号键 = 各自的 id），再按家汇总成一行。
+        // 顺序必须与派发时一致 —— credJobs 是同一份有序 Map（listOf + associateWith）。
+        credJobs.forEach { (ck, caccs) ->
+            if (!isReady(ck, s)) return@forEach
+            val ones = mutableListOf<CheckinResult>()
+            caccs.forEach { acc ->
+                val i = idx++
+                val r = out.getOrNull(i) as? CheckinResult
+                    ?: CheckinResult(ck, "fail", fallback(i, credHint(ck)))
+                store.upsert(day, r, acctKey(acc.id))
+                if (acc.id != HistoryStore.DEFAULT_ACCOUNT) {
+                    runCatching {
+                        CredAccountStore.of(ck)?.update(ctx, acc.copy(
+                            lastStatus = r.status, lastMessage = r.message,
+                            lastCheckAt = System.currentTimeMillis(),
+                            totalPoints = r.totalPoints, streakDays = r.streakDays,
+                            usedPoints = r.usedPoints))
+                    }
+                }
+                ones.add(r)
+            }
+            results.put(ck, toJson(aggregate(ck, ones, credHint(ck)), day))
         }
 
         // P3-5：原来 `extraN = results.length() - 2` 是「总家数减 2」，而
@@ -3007,32 +3105,48 @@ class LocalApi(private val ctx: Context) {
             return toJson(r0, day).toString()
         }
 
-        // 第一批补齐的三家：单账号纯 HTTP，凭据口径同 isReady。
+        // 凭据型三家：单卡签到 = 这家全部账号各签一次（与 checkinAll 同口径），
+        // 结果按家汇总成一行。
         if (key == "wpscomate" || key == "wpslingxi" || key == "mobook") {
+            val accs = credList(key, s)
             if (!isReady(key, s)) {
-                val hint = when (key) {
-                    "wpscomate" -> "缺少 Cookie：点「登录 WPS Comate」在站内登录一次"
-                    "wpslingxi" -> "缺少 Cookie：点「登录 WPS 灵犀」在站内登录一次"
-                    else -> "缺少 token：点「登录墨宝」在站内登录一次"
-                }
-                return toJson(CheckinResult(key, "fail", hint, ""), day).toString()
+                return toJson(CheckinResult(key, "fail", credHint(key), ""), day).toString()
             }
-            val r0 = doneOf(key, HistoryStore.DEFAULT_ACCOUNT) ?: try {
-                CheckinGate.run(key, HistoryStore.DEFAULT_ACCOUNT, reuse = log) {
-                    runBlocking {
-                        when (key) {
-                            "wpscomate" -> WpsComateCheckin.run(s.wpsComateCookie)
-                            "wpslingxi" -> WpsLingxiCheckin.run(s.wpsLingxiCookie)
-                            else -> MoBookCheckin.run(s.moBookToken)
+            val ones = mutableListOf<CheckinResult>()
+            accs.forEach { acc ->
+                val aKey = acctKey(acc.id)
+                // 当天已签直接沿用原记录（用户 m06895）
+                val prev = doneOf(key, aKey)
+                if (prev != null) {
+                    ones.add(prev)
+                    return@forEach
+                }
+                val r0 = try {
+                    if (!credHasSession(key, acc.cred)) {
+                        CheckinResult(key, "fail",
+                            "这份${credKind(key)}不是有效登录态：请在站内重新登录一次", "")
+                    } else {
+                        CheckinGate.run(key, aKey, reuse = log) {
+                            runBlocking { credRunOnce(key, acc.cred) }
                         }
                     }
+                } catch (e: Exception) {
+                    CheckinResult(key, "fail",
+                        "签到异常：${e.message ?: e.javaClass.simpleName}", "")
                 }
-            } catch (e: Exception) {
-                CheckinResult(key, "fail",
-                    "签到异常：${e.message ?: e.javaClass.simpleName}", "")
+                if (log) store.upsert(day, r0, aKey)
+                if (acc.id != HistoryStore.DEFAULT_ACCOUNT) {
+                    runCatching {
+                        CredAccountStore.of(key)?.update(ctx, acc.copy(
+                            lastStatus = r0.status, lastMessage = r0.message,
+                            lastCheckAt = System.currentTimeMillis(),
+                            totalPoints = r0.totalPoints, streakDays = r0.streakDays,
+                            usedPoints = r0.usedPoints))
+                    }
+                }
+                ones.add(r0)
             }
-            if (log) store.upsert(day, r0, HistoryStore.DEFAULT_ACCOUNT)
-            return toJson(r0, day).toString()
+            return toJson(aggregate(key, ones, credHint(key)), day).toString()
         }
 
         val mainKey = if (key == "workbuddy") wbAccountKey(s) else HistoryStore.DEFAULT_ACCOUNT
@@ -3340,19 +3454,19 @@ class LocalApi(private val ctx: Context) {
             provs.put(JSONObject().put("key", "wpscomate").put("label", "WPS Comate")
                 .put("ready", wcOk)
                 .put("detail", if (!wcOk) "未登录（会跳过）"
-                    else "Cookie 就绪 · ops 任务 606/1009"))
+                    else credDetail(credList("wpscomate", s).size, "Cookie 就绪 · ops 任务 606/1009")))
 
             val lxOk = isReady("wpslingxi", s)
             provs.put(JSONObject().put("key", "wpslingxi").put("label", "WPS 灵犀")
                 .put("ready", lxOk)
                 .put("detail", if (!lxOk) "未登录（会跳过）"
-                    else "Cookie 就绪 · 含每月体验版权益"))
+                    else credDetail(credList("wpslingxi", s).size, "Cookie 就绪 · 含每月体验版权益")))
 
             val mbOk = isReady("mobook", s)
             provs.put(JSONObject().put("key", "mobook").put("label", "墨宝")
                 .put("ready", mbOk)
                 .put("detail", if (!mbOk) "未登录（会跳过）"
-                    else "JWT 就绪 · 签到后回读确认"))
+                    else credDetail(credList("mobook", s).size, "JWT 就绪 · 签到后回读确认")))
         }
         o.put("providers", provs)
         return o.toString()

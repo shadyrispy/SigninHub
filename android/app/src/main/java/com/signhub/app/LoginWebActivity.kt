@@ -1005,6 +1005,34 @@ class LoginWebActivity : Activity() {
     }
 
     /**
+     * 凭据型三家（WPS Comate / 灵犀 / 墨宝）的多账号落库。
+     *
+     * 与主账号共用同一份采集结果，只是落点不同：主账号写设置页那组扁平字段，
+     * 多账号追加进 [CredAccountStore]（凭据型账号库）。
+     *
+     * 不能因为「页面里登的是主账号」就拦：三家的凭据里读不出稳定的账号身份，
+     * 而 upsert 本来就按整条凭据判重 —— 同一份凭据再采一次不会新增，
+     * 采到新账号才新增。所以这里只如实提示「新增了」或「已经有了」。
+     */
+    private fun persistCredToList(provider: String, cred: String, label: String) {
+        val st = CredAccountStore.of(provider)
+        if (st == null) {
+            status.text = "未知服务：$provider"
+            return
+        }
+        val dup = st.all(this).any { it.cred == cred }
+        st.upsert(this, CredAccount(id = AccountIds.stable(cred), cred = cred))
+        saved = true
+        status.text = if (dup) "$label：这个账号已在列表里" else "已添加账号到 $label"
+        Toast.makeText(
+            this,
+            if (dup) "$label：这个账号已在列表里了（未新增）" else "已添加 $label 账号",
+            Toast.LENGTH_LONG,
+        ).show()
+        finish()
+    }
+
+    /**
      * 采集 WPS 两家的 Cookie。
      *
      * 取 Cookie 必须用**站点自己的域**（comate / lingxi），不能拿 account.wps.cn ——
@@ -1022,6 +1050,7 @@ class LoginWebActivity : Activity() {
             if (!auto) status.text = "Cookie 里没有 wps_sid：还没登录，请在下方完成登录后再点「确认」"
             return
         }
+        if (toList) { persistCredToList(P_WC, ck, "WPS Comate"); return }
         if (!saveBlocking { cur -> cur.copy(wpsComateCookie = ck) }) {
             status.text = "保存失败：本机存储不可写"
             return
@@ -1041,6 +1070,7 @@ class LoginWebActivity : Activity() {
             if (!auto) status.text = "Cookie 里没有 wps_sid：还没登录，请在下方完成登录后再点「确认」"
             return
         }
+        if (toList) { persistCredToList(P_LX, ck, "WPS 灵犀"); return }
         if (!saveBlocking { cur -> cur.copy(wpsLingxiCookie = ck) }) {
             status.text = "保存失败：本机存储不可写"
             return
@@ -1086,6 +1116,7 @@ class LoginWebActivity : Activity() {
                 status.text = "页面里没读到可用的 token：请确认已登录 mobook.me 后再点「确认」"
                 return@evaluateJavascript
             }
+            if (toList) { persistCredToList(P_MB, tk, "墨宝"); return@evaluateJavascript }
             if (!saveBlocking { cur -> cur.copy(moBookToken = tk) }) {
                 status.text = "保存失败：本机存储不可写"
                 return@evaluateJavascript

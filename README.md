@@ -1,5 +1,9 @@
 # 签到中心 · SigninHub
 
+> **本仓库是 [`Ayanguser/SigninHub`](https://github.com/Ayanguser/SigninHub) 的 fork**（`shadyrispy/SigninHub`）。
+> 原项目与全部修改均按 **CC BY-NC-SA 4.0** 授权：署名、非商业、相同方式共享；不得移除原许可与 NOTICE。
+> 本 fork 的改动记录见 [`docs/SITE-MATRIX.md`](docs/SITE-MATRIX.md) 与 `NOTICE.txt` 第五节；构建走 GitHub Actions（`.github/workflows/android.yml`），不在本机编译。
+
 **纯手机端的 AI 平台签到聚合工具**：装上 APK，每天自动签到。不需要电脑、不需要服务器、不需要一直开机挂机。
 
 [⬇️ 下载最新版](https://github.com/Ayanguser/SigninHub/releases/latest) · [📖 更新日志](docs/更新日志.md) · [🐛 问题反馈](https://github.com/Ayanguser/SigninHub/issues)

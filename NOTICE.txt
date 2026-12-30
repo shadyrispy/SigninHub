@@ -30,3 +30,13 @@ android/app/src/main/res/ 下的启动图标
 ----------------------------------------------------------------
 本仓库源码与原创素材依据 CC BY-NC-SA 4.0 授权，禁止商业用途。
 完整条款见 LICENSE 文件。
+
+五、本 fork 的修改
+----------------
+本仓库 fork 自 https://github.com/Ayanguser/SigninHub ，改动仍按 CC BY-NC-SA 4.0 分发：
+  1. 新增站点对照表与协议说明：docs/SITE-MATRIX.md
+  2. 新增构建流程：.github/workflows/android.yml（GitHub Actions，ubuntu-latest，JDK 17）
+  3. 新增 provider（协议来源为 L0NE-6 系列脚本，均 MIT 授权）：WPS Comate、WPS 灵犀、墨宝 MoBook
+  4. 豆包：写路径保持关闭，仅保留状态回读；文案与失败码映射调整（平台侧封禁 710010702）
+第三方代码：L0NE-6 系列脚本 Copyright (c) L0NE-6，MIT License，https://github.com/L0NE-6
+本 fork 不改变上述任何第三方代码的许可状态，也不改变整体 CC BY-NC-SA 4.0 的授权。

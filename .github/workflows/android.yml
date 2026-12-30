@@ -38,11 +38,27 @@ jobs:
       # Gradle 缓存 + 失败时上传构建扫描；比手写 actions/cache 稳
       - uses: gradle/actions/setup-gradle@v4
 
-      # runner 自带 Android SDK（含 platform 34）；只用现成的，不额外装 cmdline-tools
-      - name: Show Android SDK
+      # 不用 android-actions/setup-android：在 runner 的新镜像上它会先跑
+      # `sdkmanager tools`，而 `tools` 包在 cmdline-tools 16 之后已不存在，
+      # 直接 exit 1（run 52786303571 就是这么挂的）。runner 自带 SDK，
+      # 这里只在缺 platform 34 时补装一次。
+      - name: Ensure SDK platform 34
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
-          ls "$ANDROID_SDK_ROOT/platforms" | tail -5
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          if [ -d "$SDK/platforms/android-34" ]; then
+            echo "platform 34 已就绪：$SDK"
+            exit 0
+          fi
+          SDKMGR="$(ls -d "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)"
+          if [ -z "$SDKMGR" ]; then
+            echo "找不到 sdkmanager，且没有 platform 34" >&2
+            ls "$SDK" >&2
+            exit 1
+          fi
+          yes | "$SDKMGR" --sdk_root="$SDK" "platforms;android-34" "build-tools;34.0.0"
+          test -d "$SDK/platforms/android-34"
 
       # debug 变体：不需要 keystore.properties（release 才有签名配置，
       # 没有 keystore 时 signingConfig 会被跳过，打出来的是未签名包，不适合交付）

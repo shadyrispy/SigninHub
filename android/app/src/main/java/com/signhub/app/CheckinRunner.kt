@@ -464,6 +464,50 @@ object CheckinRunner {
             }
         }
 
+        // WPS 灵犀：整串 Cookie，任务中心 daily_check_in；附带每月体验版权益查询。
+        if (s.wpsLingxiCookie.isNotBlank() && WpsLingxiCheckin.hasSession(s.wpsLingxiCookie)) {
+            val lxDone = store.doneResult(day, "wpslingxi", HistoryStore.DEFAULT_ACCOUNT)
+            if (lxDone != null) {
+                results.add(lxDone)
+                keys.add(HistoryStore.DEFAULT_ACCOUNT)
+            } else {
+                onProgress("WPS 灵犀签到中…")
+                val r = try {
+                    CheckinGate.runSuspend("wpslingxi", HistoryStore.DEFAULT_ACCOUNT) {
+                        WpsLingxiCheckin.run(s.wpsLingxiCookie)
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "WPS 灵犀签到异常", e)
+                    CheckinResult("wpslingxi", "fail",
+                        "签到异常：${e.message ?: e.javaClass.simpleName}", "")
+                }
+                results.add(r)
+                keys.add(HistoryStore.DEFAULT_ACCOUNT)
+            }
+        }
+
+        // 墨宝 MoBook：JWT 当 authorization + session_id，签到后回读 checkinStatus。
+        if (s.moBookToken.isNotBlank() && MoBookCheckin.hasSession(s.moBookToken)) {
+            val mbDone = store.doneResult(day, "mobook", HistoryStore.DEFAULT_ACCOUNT)
+            if (mbDone != null) {
+                results.add(mbDone)
+                keys.add(HistoryStore.DEFAULT_ACCOUNT)
+            } else {
+                onProgress("墨宝签到中…")
+                val r = try {
+                    CheckinGate.runSuspend("mobook", HistoryStore.DEFAULT_ACCOUNT) {
+                        MoBookCheckin.run(s.moBookToken)
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "墨宝签到异常", e)
+                    CheckinResult("mobook", "fail",
+                        "签到异常：${e.message ?: e.javaClass.simpleName}", "")
+                }
+                results.add(r)
+                keys.add(HistoryStore.DEFAULT_ACCOUNT)
+            }
+        }
+
         if (results.isEmpty()) {
             val msg = "还没填凭据，打开 App 在配置里填一下"
             notify(ctx, "自动签到未执行", msg)
@@ -525,6 +569,8 @@ object CheckinRunner {
         "zhipu" -> "智谱清言"
         "qianfan" -> "百度千帆"
         "wpscomate" -> "WPS Comate"
+        "wpslingxi" -> "WPS 灵犀"
+        "mobook" -> "墨宝"
         else -> key
     }
 

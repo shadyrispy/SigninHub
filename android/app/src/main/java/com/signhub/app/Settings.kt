@@ -101,6 +101,18 @@ data class AppSettings(
     val wpsComateCookie: String = "",
 
     /**
+     * WPS 灵犀（lingxi.wps.cn）网页登录后采集的整串 Cookie，判据同样是 `wps_sid`。
+     * 签到走 `WpsLingxiCheckin`，另带体验版每月 800 智点的查询（能自动领就领）。
+     */
+    val wpsLingxiCookie: String = "",
+
+    /**
+     * 墨宝 MoBook（mobook.me）的 JWT。它同时当 `authorization` 与 `session_id`，
+     * 身份（userId/appId/domainId/orgId）从 JWT payload 里解，见 `MoBookCheckin`。
+     */
+    val moBookToken: String = "",
+
+    /**
      * 有凭据字段解密失败（Keystore 密钥被清 / 换机还原 / 密文损坏）。
      *
      * 此时凭据一律读成空串（不把乱码当 token 发出去），但**保存时必须拒绝覆盖**——
@@ -146,6 +158,8 @@ object SettingsStore {
     private val KEY_ZP_DEVICE = stringPreferencesKey("zp_device")
     private val KEY_QF_COOKIE = stringPreferencesKey("qf_cookie")
     private val KEY_WPS_COMATE_COOKIE = stringPreferencesKey("wps_comate_cookie")
+    private val KEY_WPS_LINGXI_COOKIE = stringPreferencesKey("wps_lingxi_cookie")
+    private val KEY_MOBOOK_TOKEN = stringPreferencesKey("mobook_token")
 
     /**
      * 读设置。
@@ -197,6 +211,8 @@ object SettingsStore {
             zpDeviceId = p[KEY_ZP_DEVICE] ?: "",
             qfCookie = d(p[KEY_QF_COOKIE] ?: ""),
             wpsComateCookie = d(p[KEY_WPS_COMATE_COOKIE] ?: ""),
+            wpsLingxiCookie = d(p[KEY_WPS_LINGXI_COOKIE] ?: ""),
+            moBookToken = d(p[KEY_MOBOOK_TOKEN] ?: ""),
             credsLost = lost,
         )
     }
@@ -258,6 +274,8 @@ object SettingsStore {
             putCred(KEY_ZP_COOKIE, s.zpCookie)
             putCred(KEY_QF_COOKIE, s.qfCookie)
             putCred(KEY_WPS_COMATE_COOKIE, s.wpsComateCookie)
+            putCred(KEY_WPS_LINGXI_COOKIE, s.wpsLingxiCookie)
+            putCred(KEY_MOBOOK_TOKEN, s.moBookToken)
         }
         if (cryptoFailed) {
             // M3：明确告知「这次没存进去」，而不是静默把明文写下去。

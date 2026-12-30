@@ -79,6 +79,18 @@ object DoubaoWebCheckin {
      */
     const val ENABLED = false
 
+    /**
+     * 只回读、不提交（2026-12-30 起）。
+     *
+     * `POST /alice/ug/campaign/landing/checkin` 自 2026-11-20 起固定返回 `710010702`，
+     * 连官方客户端手动签到也一样失败 —— 属平台侧封禁，客户端没有修复空间（上游
+     * SigninHub 就是因为这个码在 V2.25 把豆包代码整块删了）。
+     *
+     * 于是这里只保留 `landing/get` 回读"今天签没签"，写路径不再发出去；
+     * 官方哪天恢复，把 [READ_ONLY] 改回 false 即可，其余代码不用动。
+     */
+    const val READ_ONLY = true
+
     private const val HOST = "https://www.doubao.com"
     private const val PAGE = "https://www.doubao.com/chat/"
 
@@ -246,7 +258,8 @@ object DoubaoWebCheckin {
                 val why = when {
                     biz == -1 && getRaw.trim() in listOf("{}", "", "null") ->
                         "返回体是空的，说明请求被网关拦掉（V2.73 起已带 Content-Type，若仍出现请把这段发回来）"
-                    biz == 710010702 -> "这个码在页面内请求下仍然出现，说明不是签名问题，多半是该账号没有签到活动。"
+                    biz == 710010702 ->
+                        "平台已封禁签到（710010702）：连官方客户端手动签到也返回同一个码，属平台侧封禁，等官方恢复。"
                     else -> "请把这段发回来排查。"
                 }
                 return@withContext CheckinResult(
@@ -267,6 +280,15 @@ object DoubaoWebCheckin {
             }
 
             // ---- 第三步：landing/checkin（一次，不循环）----
+            // 只回读模式：今天没签也不再提交，直接报"平台已封禁"。
+            if (READ_ONLY) {
+                return@withContext CheckinResult(
+                    "doubao", "fail",
+                    "平台已封禁签到，等官方恢复：今天还没有签到记录，" +
+                        "但写接口固定返回 710010702，本次不提交（只回读状态）",
+                )
+            }
+
             val checkRaw = evalJson(web, jsCheckin(scene)) ?: run {
                 return@withContext CheckinResult(
                     "doubao", "fail",

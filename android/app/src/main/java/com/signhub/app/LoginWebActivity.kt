@@ -661,7 +661,8 @@ class LoginWebActivity : Activity() {
                     mkCapture(false)
                 }
                 if (provider == P_RC && !saved && url != null) {
-                    rcCapture(false)
+                    // 主路径是授权回调换 token；页面存储扫描只作静默兜底，别覆盖登录引导文案
+                    rcCapture(true)
                 }
                 if (provider == P_TRUST && !saved && url != null) {
                     trustCapture(false)

@@ -686,7 +686,7 @@ class LocalApi(private val ctx: Context) {
 
     /** 没有任何凭据时的提示（与 isReady 的口径一致）。 */
     private fun credHint(key: String): String =
-        "缺少${credKind(key)}：点「登录 ${credLabel(key)}」在站内登录一次即可采集"
+        "缺少${credKind(key)}：点「登录主账号」完成登录后即可采集"
 
     /** 这份凭据在结构上像不像一份登录态（只看形状，不联网）。 */
     private fun credHasSession(key: String, cred: String): Boolean = when (key) {

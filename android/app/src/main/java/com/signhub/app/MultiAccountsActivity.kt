@@ -50,6 +50,20 @@ class MultiAccountsActivity : Activity() {
         const val P_WC = "wpscomate"
         const val P_LX = "wpslingxi"
         const val P_MB = "mobook"
+
+        // 第二批（2026-12-31）：凭据型，一份凭据 = 一个账号
+        const val P_AC = "autoclaw"
+        const val P_AC_AI = "autoclaw_intl"
+        const val P_LOOMY = "loomy"
+        const val P_KUKU = "kuku"
+        const val P_RC = "raccoon"
+        const val P_MK = "monkeycode"
+        const val P_MK_AI = "monkeycode_intl"
+
+        /** 所有凭据型 provider：新增一家只加到这里，各 when 用 in CRED_KEYS 收口。 */
+        private val CRED_KEYS = listOf(
+            P_WC, P_LX, P_MB, P_AC, P_AC_AI, P_LOOMY, P_KUKU, P_RC, P_MK, P_MK_AI,
+        )
     }
 
     private lateinit var provider: String
@@ -79,6 +93,13 @@ class MultiAccountsActivity : Activity() {
         P_WC -> "WPS COMATE ACCOUNTS"
         P_LX -> "WPS LINGXI ACCOUNTS"
         P_MB -> "MOBOOK ACCOUNTS"
+        P_AC -> "AUTOCLAW ACCOUNTS"
+        P_AC_AI -> "AUTOCLAW INTL ACCOUNTS"
+        P_LOOMY -> "LOOMY ACCOUNTS"
+        P_KUKU -> "KUKU AI ACCOUNTS"
+        P_RC -> "RACCOON ACCOUNTS"
+        P_MK -> "MONKEYCODE ACCOUNTS"
+        P_MK_AI -> "MONKEYCODE INTL ACCOUNTS"
         else -> "MINIMAX CODE ACCOUNTS"
     }
     private val subtitle: String get() = when (provider) {
@@ -87,6 +108,9 @@ class MultiAccountsActivity : Activity() {
         P_HW -> "站内登录 · 每账号一份 Cookie · 后台遍历"
         P_WC, P_LX -> "站内登录 · 每账号一份 Cookie · 后台遍历"
         P_MB -> "站内登录 · 每账号一条 JWT · 后台遍历"
+        P_AC, P_AC_AI -> "桌面端 token · 每账号一条 · 后台遍历"
+        P_LOOMY, P_RC -> "站内登录 · 每账号一条 token · 后台遍历"
+        P_KUKU, P_MK, P_MK_AI -> "站内登录 · 每账号一份 Cookie · 后台遍历"
         else -> "网页登录 · 每账号独立签到 · 后台遍历"
     }
     private val loginProvider: String get() = when (provider) {
@@ -96,6 +120,13 @@ class MultiAccountsActivity : Activity() {
         P_WC -> LoginWebActivity.P_WC
         P_LX -> LoginWebActivity.P_LX
         P_MB -> LoginWebActivity.P_MB
+        P_AC -> LoginWebActivity.P_AC
+        P_AC_AI -> LoginWebActivity.P_AC_AI
+        P_LOOMY -> LoginWebActivity.P_LOOMY
+        P_KUKU -> LoginWebActivity.P_KUKU
+        P_RC -> LoginWebActivity.P_RC
+        P_MK -> LoginWebActivity.P_MK
+        P_MK_AI -> LoginWebActivity.P_MK_AI
         else -> LoginWebActivity.P_MM
     }
     private val emptyHint: String get() = when (provider) {
@@ -105,6 +136,11 @@ class MultiAccountsActivity : Activity() {
         P_WC -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存 comate.wps.cn 的整站 Cookie（判据 wps_sid）；每日定时会在后台遍历所有账号签到。"
         P_LX -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存 lingxi.wps.cn 的整站 Cookie（判据 wps_sid）；每月体验版权益仍按原口径处理。"
         P_MB -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存一条 JWT（同时当 authorization 与 session_id）；每日定时会在后台遍历所有账号签到。"
+        P_AC, P_AC_AI -> "还没有账号\n\n点上方「＋ 添加账号」手动粘贴桌面客户端的 access token（AutoClaw 没有网页端）。\n也可以直接在「签到配置」那张卡里填主账号；每日定时会在后台遍历所有账号签到。"
+        P_LOOMY -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存工作区 session token；每日定时会在后台遍历所有账号签到。"
+        P_KUKU -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存整站 Cookie（必须含 BDUSS，最好也带 PTOKEN 用于换发业务令牌）；每日定时会在后台遍历所有账号签到。"
+        P_RC -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存访问 token；签到判据是积分账单里出现当天的每日发放。"
+        P_MK, P_MK_AI -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存会话 Cookie；签到时会本地解一道 PoW 人机校验后再提交。"
         else -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存 mmoat_ 开头的 accessToken；每日定时会在后台遍历所有账号签到。"
     }
 
@@ -117,7 +153,8 @@ class MultiAccountsActivity : Activity() {
         // 调用方已在 app.js 改成走 openAccounts()，这里再加一道兜底。
         val rawProvider = intent.getStringExtra(EXTRA_PROVIDER) ?: P_TRAE
         provider = when (rawProvider) {
-            P_TRAE, P_QD, P_MM, P_HW, P_WC, P_LX, P_MB -> rawProvider
+            P_TRAE, P_QD, P_MM, P_HW -> rawProvider
+            in CRED_KEYS -> rawProvider
             else -> P_TRAE
         }
 
@@ -308,9 +345,9 @@ class MultiAccountsActivity : Activity() {
         P_HW -> HwAccountStore.all(this).map {
             Row(it.id, it.displayName(), it.metaLine(), it.lastStatus, it.lastMessage, it.totalPoints, it.usedPoints)
         }
-        // 凭据型三家共用一份存储实现，副标题写成「Cookie 128 字符」这种，便于判断凭据是否太短
-        P_WC, P_LX, P_MB -> CredAccountStore.of(provider)?.all(this).orEmpty().map {
-            Row(it.id, it.displayName(), it.metaLine(if (provider == P_MB) "token" else "Cookie"),
+        // 凭据型共用一份存储实现，副标题写成「Cookie 128 字符」这种，便于判断凭据是否太短
+        in CRED_KEYS -> CredAccountStore.of(provider)?.all(this).orEmpty().map {
+            Row(it.id, it.displayName(), it.metaLine(credKindOf(provider)),
                 it.lastStatus, it.lastMessage, it.totalPoints, it.usedPoints)
         }
         else -> MmAccountStore.all(this).map {
@@ -463,6 +500,18 @@ class MultiAccountsActivity : Activity() {
             P_MB -> "填墨宝的 JWT（eyJ 开头、两段点、共三段）。\n" +
                 "浏览器 F12 → Application → Local Storage 里找 eyJ 开头的值整条复制。\n" +
                 "这条 JWT 同时当 authorization 与 session_id 用。"
+            P_AC, P_AC_AI -> "填桌面客户端里的 access token（Bearer 后面那一串）。\n" +
+                "AutoClaw 没有网页端，只能在桌面端登录后复制；\n" +
+                "国际版与国内版是两套账号，别填串了。"
+            P_LOOMY -> "填 Loomy 的工作区 session token（eyJ 开头的 JWT）。\n" +
+                "浏览器 F12 → Application → Local Storage 里找 eyJ 开头的值整条复制。"
+            P_KUKU -> "填 kuku.baidu.com 的整站 Cookie（必须含 BDUSS，\n" +
+                "强烈建议也带 PTOKEN —— 没有 PTOKEN 时要靠 Cookie 里已有的 STOKEN）。\n" +
+                "浏览器 F12 → Application → Cookies 里整行复制即可。"
+            P_RC -> "填小浣熊的访问 token（Bearer 后面那一串）。\n" +
+                "浏览器 F12 → Application → Local Storage 里找 eyJ 开头的值，或从请求头 authorization 复制。"
+            P_MK, P_MK_AI -> "填 MonkeyCode 的整站 Cookie（含 monkeycode_ai_session）。\n" +
+                "也可以只粘 session 值，本机会自动补成 monkeycode_ai_session=…"
             else -> "填 mmoat_ 开头的 accessToken（约 60 个字符）。"
         }
         val f1 = when (provider) {
@@ -472,6 +521,11 @@ class MultiAccountsActivity : Activity() {
             P_WC -> "comate.wps.cn 的整串 Cookie"
             P_LX -> "lingxi.wps.cn 的整串 Cookie"
             P_MB -> "墨宝的 JWT"
+            P_AC, P_AC_AI -> "AutoClaw 的 access token"
+            P_LOOMY -> "Loomy 的 session token"
+            P_KUKU -> "kuku.baidu.com 的整串 Cookie"
+            P_RC -> "小浣熊的访问 token"
+            P_MK, P_MK_AI -> "MonkeyCode 的整串 Cookie"
             else -> "mmoat_ 开头的 accessToken"
         }
         val f2 = when (provider) {
@@ -479,12 +533,14 @@ class MultiAccountsActivity : Activity() {
             P_QD -> "dt- 开头的 accessToken（可选）"
             P_HW -> "备注（可选，留空则显示 Cookie 短码）"
             P_WC, P_LX -> "备注（可选，留空则显示 Cookie 短码）"
-            P_MB -> "备注（可选，留空则显示 token 短码）"
+            P_MB, P_AC, P_AC_AI, P_LOOMY, P_RC -> "备注（可选，留空则显示 token 短码）"
+            P_KUKU, P_MK, P_MK_AI -> "备注（可选，留空则显示 Cookie 短码）"
             else -> "user_id（可选）"
         }
         val f3 = when (provider) {
             P_MM -> "device_id（可选）"
             P_HW, P_WC, P_LX, P_MB -> "（留空即可）"
+            in CRED_KEYS -> "（留空即可）"
             else -> "备注（可选）"
         }
 
@@ -511,7 +567,7 @@ class MultiAccountsActivity : Activity() {
                 // 华为的第二栏本来就是「备注」，第三栏是占位；沿用老位置别让用户改习惯
                 P_HW -> b.trim().take(24)
                 // 凭据型三家同理：第二栏是备注
-                P_WC, P_LX, P_MB -> b.trim().take(24)
+                in CRED_KEYS -> b.trim().take(24)
                 // MiniMax 的第三栏是 device_id，别名在第四栏
                 P_MM -> v.getOrElse(3) { "" }.trim().take(24)
                 else -> c.trim().take(24)
@@ -563,7 +619,7 @@ class MultiAccountsActivity : Activity() {
                     if (a.contains("agencyID=")) HwVerified.set(this, a, true)
                 }
                 // 凭据型三家：一份凭据 = 一个账号，id 由凭据内容哈希而来（同凭据永不新增）
-                P_WC, P_LX, P_MB -> CredAccountStore.of(provider)?.upsert(this, CredAccount(
+                in CRED_KEYS -> CredAccountStore.of(provider)?.upsert(this, CredAccount(
                     id = AccountIds.stable(a),
                     cred = a,
                     alias = alias,
@@ -628,6 +684,12 @@ class MultiAccountsActivity : Activity() {
      * 三家的凭据模型相同（一份凭据 = 一个账号、无续期、无附加字段），所以都走
      * [CredAccountStore]；「哪个库」由 [provider] 决定，找不到返回 null。
      */
+    /** 凭据种类，只用于列表副标题（与 LocalApi.credKind 同口径）。 */
+    private fun credKindOf(key: String): String = when (key) {
+        P_MB, P_AC, P_AC_AI, P_LOOMY, P_RC -> "token"
+        else -> "Cookie"
+    }
+
     private fun credAcc(id: String): Pair<CredAccountStore, CredAccount>? {
         val st = CredAccountStore.of(provider) ?: return null
         val acc = st.all(this).firstOrNull { it.id == id } ?: return null
@@ -645,7 +707,15 @@ class MultiAccountsActivity : Activity() {
                 when (provider) {
                     P_WC -> WpsComateCheckin.run(acc.cred)
                     P_LX -> WpsLingxiCheckin.run(acc.cred)
-                    else -> MoBookCheckin.run(acc.cred)
+                    P_MB -> MoBookCheckin.run(acc.cred)
+                    P_AC -> AutoClawCheckin.run(acc.cred, intl = false)
+                    P_AC_AI -> AutoClawCheckin.run(acc.cred, intl = true)
+                    P_LOOMY -> LoomyCheckin.run(acc.cred)
+                    P_KUKU -> KukuCheckin.run(acc.cred)
+                    P_RC -> RaccoonCheckin.run(acc.cred)
+                    P_MK -> MonkeyCodeCheckin.run(acc.cred, intl = false)
+                    P_MK_AI -> MonkeyCodeCheckin.run(acc.cred, intl = true)
+                    else -> CheckinResult(provider, "fail", "未实现的签到源：$provider")
                 }
             }
         }
@@ -732,7 +802,7 @@ class MultiAccountsActivity : Activity() {
                         r.message
                     }
                 }
-                P_WC, P_LX, P_MB -> {
+                in CRED_KEYS -> {
                     val pair = credAcc(id)
                     if (pair == null) "账号不存在"
                     else checkCredOne(pair.first, pair.second).message
@@ -856,7 +926,7 @@ class MultiAccountsActivity : Activity() {
                             r.status == "success" || r.status == "already"
                         }
                     }
-                    P_WC, P_LX, P_MB -> {
+                    in CRED_KEYS -> {
                         val pair = credAcc(acc.id)
                         if (pair == null) false else {
                             val r = checkCredOne(pair.first, pair.second)

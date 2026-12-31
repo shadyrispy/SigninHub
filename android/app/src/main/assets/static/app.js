@@ -62,6 +62,72 @@
     wpscomate: "WPS Comate",
     wpslingxi: "WPS 灵犀",
     mobook: "墨宝",
+    autoclaw: "AutoClaw",
+    autoclaw_intl: "AutoClaw 国际版",
+    loomy: "Loomy",
+    kuku: "库库 AI",
+    raccoon: "小浣熊",
+    monkeycode: "MonkeyCode",
+    monkeycode_intl: "MonkeyCode 国际版",
+  };
+
+  /**
+   * 第二批（2026-12-31）凭据型 provider 的界面描述。
+   *
+   * 这七家都是「一份凭据 = 一个账号」，配置卡只需要一个输入框，字段名与
+   * LocalApi `/api/config` 里的键一致（`token` 或 `cookie`）。集中在这里，
+   * 配置卡 / 首页状态行 / 保存体 / 重置清空 全部读同一份，避免各写一套走岔。
+   */
+  const CRED_UI = {
+    autoclaw: {
+      mode: "AutoClaw 直连", field: "token", label: "access token（桌面客户端复制）",
+      ph: "桌面端登录后复制的 Bearer token；AutoClaw 没有网页端",
+      hint: "桌面端复制 access token 填到下面（手机端采集不到）",
+      ok: "签到卡直连 · 桌面端 2.6 连续签到 · 失效后需重新登录",
+      dead: "token 形态不对（太短或含空格）· 请重新从桌面端复制",
+    },
+    autoclaw_intl: {
+      mode: "AutoClaw 国际直连", field: "token", label: "access token（国际版）",
+      ph: "autoglm.ai 那套账号的 Bearer token，与国内版不通用",
+      hint: "桌面端复制国际版 access token 填到下面",
+      ok: "签到卡直连 · 国际站独立账号 · 失效后需重新登录",
+      dead: "token 形态不对（太短或含空格）· 请重新从桌面端复制",
+    },
+    loomy: {
+      mode: "Loomy 直连", field: "token", label: "session token（JWT）",
+      ph: "登录 loomy.xunfei.cn 后，F12 → Application → Local Storage → 找 eyJ… 整段复制",
+      hint: "点「登录 Loomy」在站内登录一次即可自动读取 token",
+      ok: "工作区接口直连 · 签后回读 businessDate · 失效后需重新登录",
+      dead: "token 形态不对（太短或含空格）· 请重新登录一次",
+    },
+    kuku: {
+      mode: "库库直连", field: "cookie", label: "整串 Cookie（必须含 BDUSS）",
+      ph: "登录 kuku.baidu.com 后，F12 → Application → Cookies → 整行复制；建议同时带 PTOKEN",
+      hint: "点「登录库库 AI」在站内登录一次即可自动采集 Cookie",
+      ok: "Cookie 直连 · 按需换发 genflowpro STOKEN · 失效后需重新登录",
+      dead: "Cookie 里没有 BDUSS · 请重新登录一次（最好带上 PTOKEN）",
+    },
+    raccoon: {
+      mode: "小浣熊直连", field: "token", label: "访问 token",
+      ph: "登录工作台后，F12 → Application → Local Storage → 找 eyJ… 整段复制",
+      hint: "点「登录小浣熊」在站内登录一次即可自动读取 token",
+      ok: "凭证直连 · 判据是积分账单里的当日发放 · 失效后需重新登录",
+      dead: "token 形态不对（太短或含空格）· 请重新登录一次",
+    },
+    monkeycode: {
+      mode: "MonkeyCode 直连", field: "cookie", label: "整串 Cookie（含 monkeycode_ai_session）",
+      ph: "登录 monkeycode-ai.com 后，F12 → Application → Cookies → 整行复制；只粘 session 值也行",
+      hint: "点「登录 MonkeyCode」在站内登录一次即可自动采集 Cookie",
+      ok: "Cookie 直连 · 本地解 Cap PoW 后签到 · 失效后需重新登录",
+      dead: "Cookie 里没有会话 · 请重新登录一次",
+    },
+    monkeycode_intl: {
+      mode: "MonkeyCode 国际直连", field: "cookie", label: "整串 Cookie（国际版）",
+      ph: "登录 monkeycode-ai.net 后，F12 → Application → Cookies → 整行复制",
+      hint: "点「登录 MonkeyCode 国际版」在站内登录一次即可自动采集 Cookie",
+      ok: "Cookie 直连 · 与国内版是两套账号 · 失效后需重新登录",
+      dead: "Cookie 里没有会话 · 请重新登录一次",
+    },
   };
   /* 真实 LOGO（从本机 App 资源提取，见 backend/web/static/logos/） */
   const LOGOS = {
@@ -88,6 +154,8 @@
     workbuddy: "🧩", traesolo: "🚀", qoder: "🅠", minimax: "◈", huawei: "☁", doubao: "🫘",
     zhipu: "✦", qianfan: "🅑",
     wpscomate: "🅦", wpslingxi: "🅛", mobook: "🅜",
+    autoclaw: "🦾", autoclaw_intl: "🦾", loomy: "🌙", kuku: "📚",
+    raccoon: "🦝", monkeycode: "🐒", monkeycode_intl: "🐒",
   };
   function hasLogo(key) { return !!LOGOS[key]; }
   function iconHTML(key) {
@@ -393,7 +461,7 @@
            || p.mode === "huawei" || p.mode === "doubao"
            || p.mode === "zhipu" || p.mode === "qianfan"
            || p.mode === "wpscomate" || p.mode === "wpslingxi"
-           || p.mode === "mobook" ? "直连" : "接口");
+           || p.mode === "mobook" || CRED_UI[p.mode] ? "直连" : "接口");
         const badge = disabled
           ? `<span class="svc-tag">已禁用</span>`
           : (p.ready ? `<span class="svc-tag">${modeText}</span>`
@@ -1872,7 +1940,8 @@
      现在统一由这里渲染，样式走 app.css 的 .lg-row / .lg-main / .lg-multi，
      Android 侧那两个注入函数不再创建按钮（只保留给旧缓存页面兜底）。 */
   const LOGIN_PROVIDERS = ["workbuddy", "traesolo", "qoder", "minimax", "huawei", "doubao", "zhipu", "qianfan",
-    "wpscomate", "wpslingxi", "mobook"];
+    "wpscomate", "wpslingxi", "mobook",
+    "autoclaw", "autoclaw_intl", "loomy", "kuku", "raccoon", "monkeycode", "monkeycode_intl"];
 
   function loginBlockHTML(key) {
     if (LOGIN_PROVIDERS.indexOf(key) < 0) return "";
@@ -1977,6 +2046,13 @@
     wpscomate: "电脑端请浏览器登录 comate.wps.cn，F12 → Application → Cookies → https://comate.wps.cn → 复制整串 Cookie 粘到下面（手机端点「登录主账号」自动采集更省事）",
     wpslingxi: "电脑端请浏览器登录 lingxi.wps.cn，F12 → Application → Cookies → https://lingxi.wps.cn → 复制整串 Cookie 粘到下面（手机端点「登录主账号」自动采集更省事）",
     mobook: "电脑端请浏览器登录 mobook.me，F12 → Application → Local Storage → 找形如 eyJ… 的 JWT 粘到下面（手机端点「登录主账号」会自动读取）",
+    autoclaw: "AutoClaw 没有网页端：请打开桌面客户端登录后，把 access token 粘到下面",
+    autoclaw_intl: "AutoClaw 国际版同样只有桌面客户端：把 autoglm.ai 那套账号的 access token 粘到下面",
+    loomy: "电脑端请浏览器登录 loomy.xunfei.cn，F12 → Application → Local Storage → 找 eyJ… 的 token 粘到下面（手机端点「登录主账号」会自动读取）",
+    kuku: "电脑端请浏览器登录 kuku.baidu.com，F12 → Application → Cookies → 整行复制粘到下面（手机端点「登录库库 AI」会自动采集；建议带上 PTOKEN）",
+    raccoon: "电脑端请浏览器登录小浣熊工作台，F12 → Application → Local Storage → 找 eyJ… 的 token 粘到下面（手机端点「登录主账号」会自动读取）",
+    monkeycode: "电脑端请浏览器登录 monkeycode-ai.com/console，F12 → Application → Cookies → 整行复制粘到下面（手机端点「登录 MonkeyCode」会自动采集）",
+    monkeycode_intl: "国际版同理，域名换 monkeycode-ai.net；只粘 monkeycode_ai_session 的值也可以",
   };
 
   /**
@@ -2191,6 +2267,7 @@
               : key === "wpscomate" ? `<button data-mode="wpscomate" class="${mode === "wpscomate" ? "on" : ""}">Comate 直连</button>`
               : key === "wpslingxi" ? `<button data-mode="wpslingxi" class="${mode === "wpslingxi" ? "on" : ""}">灵犀直连</button>`
               : key === "mobook" ? `<button data-mode="mobook" class="${mode === "mobook" ? "on" : ""}">墨宝直连</button>`
+              : CRED_UI[key] ? `<button data-mode="${key}" class="${mode === key ? "on" : ""}">${CRED_UI[key].mode}</button>`
               : `<button data-mode="http" class="${mode === "http" ? "on" : ""}">接口模式</button>
             <button data-mode="browser" class="${mode === "browser" ? "on" : ""}">浏览器模式</button>
             ${key === "workbuddy" ? `<button data-mode="wb" class="${mode === "wb" ? "on" : ""}">WB 直连</button>` : ""}
@@ -2301,6 +2378,10 @@
           ${key === "mobook" ? `<div class="pv-mb" ${mode === "mobook" ? "" : "hidden"}>
             <label class="field">token（JWT）<textarea class="f-mb-token" rows="4" placeholder="登录 mobook.me 后，F12 → Application → Local Storage → 找形如 eyJ… 的 JWT 整段复制；手机端点上面的「登录主账号」会自动读取，读不到再手填">${escapeHtml(mbc.token || "")}</textarea></label>
             <p class="muted small" style="margin:0 0 4px">墨宝不需要 Cookie：这个 JWT 同时当 authorization 与 session_id，userId/appId 也从它里面解。</p>
+          </div>` : ""}
+          ${CRED_UI[key] ? `<div class="pv-cred pv-${key}" ${mode === key ? "" : "hidden"}>
+            <label class="field">${CRED_UI[key].label}<textarea class="f-cred" rows="4" placeholder="${escapeHtml(CRED_UI[key].ph)}">${escapeHtml(((p[key] || {})[CRED_UI[key].field]) || "")}</textarea></label>
+            <p class="muted small" style="margin:0 0 4px">${escapeHtml(CRED_UI[key].ok)}</p>
           </div>` : ""}
           <div class="pv-result ${(state.lastTest[key] || {}).cls || ""}" ${state.lastTest[key] ? "" : "hidden"}>${(state.lastTest[key] || {}).html || ""}</div>
           <div class="pv-actions">
@@ -2564,6 +2645,12 @@
           token: $(".f-mb-token", card).value.trim(),
           proxy: "",
         };
+      } else if (CRED_UI[mode]) {
+        // 第二批七家：一份凭据一个字段，字段名照 CRED_UI（token / cookie）
+        bodyObj[mode] = {
+          [CRED_UI[mode].field]: $(".f-cred", card).value.trim(),
+          proxy: "",
+        };
       } else if (mode === "huawei") {
         bodyObj.huawei = {
           cookie: $(".f-hw-cookie", card).value.trim(),
@@ -2670,6 +2757,9 @@
           wpscomate: [".f-wc-cookie"],
           wpslingxi: [".f-lx-cookie"],
           mobook: [".f-mb-token"],
+          autoclaw: [".f-cred"], autoclaw_intl: [".f-cred"], loomy: [".f-cred"],
+          kuku: [".f-cred"], raccoon: [".f-cred"],
+          monkeycode: [".f-cred"], monkeycode_intl: [".f-cred"],
         };
         const card2 = $(`.prov-card[data-key="${key}"]`);
         (CRED_FIELDS[key] || []).forEach((sel) => {
@@ -5143,6 +5233,24 @@
       }
       rows += `<div class="${rowCls(rb === "ok")}" data-key="${key}"><span class="th-ico">${iconHTML(key)}</span><div class="th-main">
         <div class="th-name">${label} <span class="th-badge ${rb}">${rl}</span></div>
+        ${ptsHTML(key)}
+        <div class="th-sub">${rs}</div></div></div>`;
+    });
+
+    // ---- 第二批（2026-12-31）：七家凭据型，渲染口径与上面三家一致 ----
+    Object.keys(CRED_UI).forEach((key) => {
+      if (!hasProv(key)) return;
+      const pv = (s[key] && s[key][key]) || {};
+      const field = CRED_UI[key].field;
+      const ready = provOf(key).ready === true;
+      let rb = "bad", rl = "未配置", rs = CRED_UI[key].hint;
+      if (ready) {
+        rb = "ok"; rl = "已配置"; rs = CRED_UI[key].ok;
+      } else if (pv[field]) {
+        rb = "warn"; rl = "已失效"; rs = CRED_UI[key].dead;
+      }
+      rows += `<div class="${rowCls(rb === "ok")}" data-key="${key}"><span class="th-ico">${iconHTML(key)}</span><div class="th-main">
+        <div class="th-name">${LABELS[key]} <span class="th-badge ${rb}">${rl}</span></div>
         ${ptsHTML(key)}
         <div class="th-sub">${rs}</div></div></div>`;
     });

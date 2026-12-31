@@ -1021,11 +1021,34 @@ class CredAccountStore(private val pref: String) {
         /** 墨宝：JWT，同时当 `authorization` 与 `session_id`。 */
         val moBook = CredAccountStore("mobook_accounts")
 
-        /** provider 名 → 账号库；不是凭据型三家返回 null（调用方据此走别家分支）。 */
+        // 第二批（2026-12-31）：凭据同样是一条字符串，直接复用同一个实现。
+        /** AutoClaw 国内版：桌面端 Bearer access token。 */
+        val autoClaw = CredAccountStore("autoclaw_accounts")
+        /** AutoClaw 国际版：独立账号体系，单独一个库。 */
+        val autoClawIntl = CredAccountStore("autoclaw_intl_accounts")
+        /** Loomy：工作区 session token（JWT）。 */
+        val loomy = CredAccountStore("loomy_accounts")
+        /** 库库 AI：整站 Cookie（BDUSS + PTOKEN）。 */
+        val kuku = CredAccountStore("kuku_accounts")
+        /** 小浣熊：Bearer token。 */
+        val raccoon = CredAccountStore("raccoon_accounts")
+        /** MonkeyCode 国内版：会话 Cookie。 */
+        val monkeyCode = CredAccountStore("monkeycode_accounts")
+        /** MonkeyCode 国际版：会话 Cookie（另一套账号）。 */
+        val monkeyCodeIntl = CredAccountStore("monkeycode_intl_accounts")
+
+        /** provider 名 → 账号库；不是凭据型返回 null（调用方据此走别家分支）。 */
         fun of(provider: String): CredAccountStore? = when (provider) {
             "wpscomate" -> wpsComate
             "wpslingxi" -> wpsLingxi
             "mobook" -> moBook
+            "autoclaw" -> autoClaw
+            "autoclaw_intl" -> autoClawIntl
+            "loomy" -> loomy
+            "kuku" -> kuku
+            "raccoon" -> raccoon
+            "monkeycode" -> monkeyCode
+            "monkeycode_intl" -> monkeyCodeIntl
             else -> null
         }
     }

@@ -444,7 +444,7 @@ object CheckinRunner {
         // 第一批补齐的三家（WPS Comate / 灵犀 / 墨宝）：凭据型多账号。
         // 主账号（设置页那组扁平字段）+ 账号库里的其它凭据，按整条凭据去重后逐个签 ——
         // 口径与 LocalApi 完全一致：一份凭据 = 一个账号，主账号恒排第一、账号键 DEFAULT_ACCOUNT。
-        listOf("wpscomate", "wpslingxi", "mobook").forEach { ck ->
+        CRED_PROVIDERS.forEach { ck ->
             val credAccs = try { multiCred(ctx, s, ck) } catch (e: Exception) {
                 Log.e(TAG, "读取 $ck 账号列表失败", e); emptyList()
             }
@@ -540,6 +540,13 @@ object CheckinRunner {
         "wpscomate" -> "WPS Comate"
         "wpslingxi" -> "WPS 灵犀"
         "mobook" -> "墨宝"
+        "autoclaw" -> "AutoClaw"
+        "autoclaw_intl" -> "AutoClaw 国际版"
+        "loomy" -> "Loomy"
+        "kuku" -> "库库 AI"
+        "raccoon" -> "小浣熊"
+        "monkeycode" -> "MonkeyCode"
+        "monkeycode_intl" -> "MonkeyCode 国际版"
         else -> key
     }
 
@@ -638,7 +645,15 @@ object CheckinRunner {
         val main = when (key) {
             "wpscomate" -> s.wpsComateCookie
             "wpslingxi" -> s.wpsLingxiCookie
-            else -> s.moBookToken
+            "mobook" -> s.moBookToken
+            "autoclaw" -> s.autoclawToken
+            "autoclaw_intl" -> s.autoclawIntlToken
+            "loomy" -> s.loomyToken
+            "kuku" -> s.kukuCookie
+            "raccoon" -> s.raccoonToken
+            "monkeycode" -> s.monkeycodeCookie
+            "monkeycode_intl" -> s.monkeycodeIntlCookie
+            else -> ""
         }
         if (main.isNotBlank()) out.add(CredAccount(id = HistoryStore.DEFAULT_ACCOUNT, cred = main))
         try {
@@ -654,8 +669,23 @@ object CheckinRunner {
     private suspend fun credRunOnce(key: String, cred: String): CheckinResult = when (key) {
         "wpscomate" -> WpsComateCheckin.run(cred)
         "wpslingxi" -> WpsLingxiCheckin.run(cred)
-        else -> MoBookCheckin.run(cred)
+        "mobook" -> MoBookCheckin.run(cred)
+        "autoclaw" -> AutoClawCheckin.run(cred, intl = false)
+        "autoclaw_intl" -> AutoClawCheckin.run(cred, intl = true)
+        "loomy" -> LoomyCheckin.run(cred)
+        "kuku" -> KukuCheckin.run(cred)
+        "raccoon" -> RaccoonCheckin.run(cred)
+        "monkeycode" -> MonkeyCodeCheckin.run(cred, intl = false)
+        "monkeycode_intl" -> MonkeyCodeCheckin.run(cred, intl = true)
+        else -> CheckinResult(key, "fail", "未实现的签到源：$key")
     }
+
+    /** 与 LocalApi.CRED_PROVIDERS 同一份清单（两条入口不能各写一套）。 */
+    private val CRED_PROVIDERS = listOf(
+        "wpscomate", "wpslingxi", "mobook",
+        "autoclaw", "autoclaw_intl", "loomy", "kuku", "raccoon",
+        "monkeycode", "monkeycode_intl",
+    )
 
     // uid 优先（V2.78）：同一个 Trae 账号重新登录会换 token + 新 session，只有 JWT 里的
     // uid 不变。与 LocalApi.sameTrae 保持同一口径，否则两条入口（手动签到 / 后台定时）

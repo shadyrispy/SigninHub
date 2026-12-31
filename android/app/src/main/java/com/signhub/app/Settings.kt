@@ -112,6 +112,27 @@ data class AppSettings(
      */
     val moBookToken: String = "",
 
+    /** AutoClaw 国内版（autoglm-acceleration-api.zhipuai.cn）桌面端 access token。 */
+    val autoclawToken: String = "",
+
+    /** AutoClaw 国际版（autoglm-api.autoglm.ai）的 token，与国内版是两个独立账号体系。 */
+    val autoclawIntlToken: String = "",
+
+    /** Loomy（讯飞，loomy.xunfei.cn）工作区 session token，签到走 `LoomyCheckin`。 */
+    val loomyToken: String = "",
+
+    /** 库库 AI（百度文库 GenFlowPro，kuku.baidu.com）整串 Cookie，必须含 BDUSS。 */
+    val kukuCookie: String = "",
+
+    /** 小浣熊 Raccoon Work 的 Bearer token，签到判据是账单里的今日 daily_grant。 */
+    val raccoonToken: String = "",
+
+    /** MonkeyCode 国内版（monkeycode-ai.com）会话 Cookie。 */
+    val monkeycodeCookie: String = "",
+
+    /** MonkeyCode 国际版（monkeycode-ai.net）会话 Cookie。 */
+    val monkeycodeIntlCookie: String = "",
+
     /**
      * 有凭据字段解密失败（Keystore 密钥被清 / 换机还原 / 密文损坏）。
      *
@@ -160,6 +181,13 @@ object SettingsStore {
     private val KEY_WPS_COMATE_COOKIE = stringPreferencesKey("wps_comate_cookie")
     private val KEY_WPS_LINGXI_COOKIE = stringPreferencesKey("wps_lingxi_cookie")
     private val KEY_MOBOOK_TOKEN = stringPreferencesKey("mobook_token")
+    private val KEY_AUTOCLAW_TOKEN = stringPreferencesKey("autoclaw_token")
+    private val KEY_AUTOCLAW_INTL_TOKEN = stringPreferencesKey("autoclaw_intl_token")
+    private val KEY_LOOMY_TOKEN = stringPreferencesKey("loomy_token")
+    private val KEY_KUKU_COOKIE = stringPreferencesKey("kuku_cookie")
+    private val KEY_RACCOON_TOKEN = stringPreferencesKey("raccoon_token")
+    private val KEY_MONKEYCODE_COOKIE = stringPreferencesKey("monkeycode_cookie")
+    private val KEY_MONKEYCODE_INTL_COOKIE = stringPreferencesKey("monkeycode_intl_cookie")
 
     /**
      * 读设置。
@@ -213,6 +241,13 @@ object SettingsStore {
             wpsComateCookie = d(p[KEY_WPS_COMATE_COOKIE] ?: ""),
             wpsLingxiCookie = d(p[KEY_WPS_LINGXI_COOKIE] ?: ""),
             moBookToken = d(p[KEY_MOBOOK_TOKEN] ?: ""),
+            autoclawToken = d(p[KEY_AUTOCLAW_TOKEN] ?: ""),
+            autoclawIntlToken = d(p[KEY_AUTOCLAW_INTL_TOKEN] ?: ""),
+            loomyToken = d(p[KEY_LOOMY_TOKEN] ?: ""),
+            kukuCookie = d(p[KEY_KUKU_COOKIE] ?: ""),
+            raccoonToken = d(p[KEY_RACCOON_TOKEN] ?: ""),
+            monkeycodeCookie = d(p[KEY_MONKEYCODE_COOKIE] ?: ""),
+            monkeycodeIntlCookie = d(p[KEY_MONKEYCODE_INTL_COOKIE] ?: ""),
             credsLost = lost,
         )
     }
@@ -276,6 +311,13 @@ object SettingsStore {
             putCred(KEY_WPS_COMATE_COOKIE, s.wpsComateCookie)
             putCred(KEY_WPS_LINGXI_COOKIE, s.wpsLingxiCookie)
             putCred(KEY_MOBOOK_TOKEN, s.moBookToken)
+            putCred(KEY_AUTOCLAW_TOKEN, s.autoclawToken)
+            putCred(KEY_AUTOCLAW_INTL_TOKEN, s.autoclawIntlToken)
+            putCred(KEY_LOOMY_TOKEN, s.loomyToken)
+            putCred(KEY_KUKU_COOKIE, s.kukuCookie)
+            putCred(KEY_RACCOON_TOKEN, s.raccoonToken)
+            putCred(KEY_MONKEYCODE_COOKIE, s.monkeycodeCookie)
+            putCred(KEY_MONKEYCODE_INTL_COOKIE, s.monkeycodeIntlCookie)
         }
         if (cryptoFailed) {
             // M3：明确告知「这次没存进去」，而不是静默把明文写下去。

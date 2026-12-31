@@ -108,6 +108,27 @@ class LoginWebActivity : Activity() {
          */
         const val P_QF = "qianfan"
 
+        // ── 第二批（2026-12-31）：都是「一份凭据 = 一个账号」──────────────
+        /** 库库 AI（百度文库 GenFlowPro）：整站 Cookie，必须含 BDUSS。 */
+        const val P_KUKU = "kuku"
+        /** MonkeyCode 国内版：会话 Cookie（`monkeycode_ai_session`）。 */
+        const val P_MK = "monkeycode"
+        /** MonkeyCode 国际版：同一套协议，域名是 monkeycode-ai.net。 */
+        const val P_MK_AI = "monkeycode_intl"
+        /** Loomy（讯飞）：工作区 session token，落在页面 localStorage 里。 */
+        const val P_LOOMY = "loomy"
+        /** 小浣熊 Raccoon Work：Bearer token，同样在页面存储里。 */
+        const val P_RC = "raccoon"
+        /**
+         * AutoClaw 国内版 / 国际版。
+         *
+         * 与其他六家不同：**没有可登录的网页**。token 由桌面客户端（zwork 2.6）签发，
+         * 网页端拿不到，所以这里不打开任何页面，只提示用户从桌面端复制后粘贴到配置卡。
+         * 硬开一个猜的登录页会把用户引到 404，比不给按钮更糟。
+         */
+        const val P_AC = "autoclaw"
+        const val P_AC_AI = "autoclaw_intl"
+
         /**
          * WPS Comate（comate.wps.cn）。
          *
@@ -279,6 +300,12 @@ class LoginWebActivity : Activity() {
             P_WC -> listOf("comate.wps.cn", "wps.cn", "account.wps.cn")
             P_LX -> listOf("lingxi.wps.cn", "lingxi.kdocs.cn", "wps.cn", "account.wps.cn", "kdocs.cn")
             P_MB -> listOf("mobook.me", "shuwenda.com")
+            // 库库：登录走 passport.baidu.com，业务域 kuku.baidu.com
+            P_KUKU -> listOf("kuku.baidu.com", "baidu.com", "passport.baidu.com")
+            P_MK -> listOf("monkeycode-ai.com")
+            P_MK_AI -> listOf("monkeycode-ai.net")
+            P_LOOMY -> listOf("xunfei.cn", "xfyun.cn")
+            P_RC -> listOf(RaccoonCheckin.hostSuffix())
             else -> emptyList()
         }
         return allowed.any { host == it || host.endsWith("." + it) }
@@ -566,6 +593,18 @@ class LoginWebActivity : Activity() {
                 if (provider == P_MB && !saved && url != null) {
                     mbCapture(false)
                 }
+                if (provider == P_KUKU && !saved && url != null) {
+                    kukuCapture(false)
+                }
+                if ((provider == P_MK || provider == P_MK_AI) && !saved && url != null) {
+                    mkCapture(false)
+                }
+                if (provider == P_LOOMY && !saved && url != null) {
+                    loomyCapture(false)
+                }
+                if (provider == P_RC && !saved && url != null) {
+                    rcCapture(false)
+                }
             }
         }
 
@@ -652,6 +691,16 @@ class LoginWebActivity : Activity() {
             lxFlow()
         } else if (provider == P_MB) {
             mbFlow()
+        } else if (provider == P_KUKU) {
+            kukuFlow()
+        } else if (provider == P_MK || provider == P_MK_AI) {
+            mkFlow()
+        } else if (provider == P_LOOMY) {
+            loomyFlow()
+        } else if (provider == P_RC) {
+            rcFlow()
+        } else if (provider == P_AC || provider == P_AC_AI) {
+            acFlow()
         } else {
             // P_WB 与 P_WB_AI 共用一条流程，区域由 [wbVariant] 决定
             wbOauthFlow()
@@ -1127,6 +1176,173 @@ class LoginWebActivity : Activity() {
     }
 
     // ── 华为码道：站内登录 + Cookie 采集 ──────────────────────────────
+
+    // ── 第二批（2026-12-31）：库库 AI / MonkeyCode 中·国际 / Loomy / 小浣熊 / AutoClaw ──
+    //
+    // 两类凭据，两种采集手法：
+    //   · Cookie 型（库库、MonkeyCode 两家）：整站 Cookie 就是凭据，走 CookieManager，
+    //     与 WPS 两家同一套路；
+    //   · token 型（Loomy、小浣熊）：登录后 token 落在页面 localStorage/sessionStorage 里，
+    //     忘记键名也不怕 —— 扫存储取第一个 JWT；
+    //   · AutoClaw 两家不给网页：token 只由桌面客户端签发，见 P_AC 注释。
+
+    /** 依次试几个域，取第一个非空 Cookie（CookieManager 按 URL 匹配生效范围）。 */
+    private fun domainCookie(vararg urls: String): String {
+        for (u in urls) {
+            val ck = try { CookieManager.getInstance().getCookie(u) } catch (e: Exception) { null }
+            if (!ck.isNullOrBlank()) return ck
+        }
+        return ""
+    }
+
+    /** 域名不在白名单时给一句人话提示并放弃；auto=true（页面自动轮询）不打扰用户。 */
+    private fun trustOk(hint: String, auto: Boolean): Boolean {
+        val u = currentUrl
+        if (u.isBlank() || !isTrustedUrl(u)) {
+            if (!auto) status.text = hint
+            return false
+        }
+        return true
+    }
+
+    /** 从页面存储里取第一个 JWT（Loomy 与小浣熊都把 token 存在 localStorage）。 */
+    private fun jwtFromStorage(onFound: (String) -> Unit) {
+        val js = "(function(){try{" +
+            "var areas=[window.localStorage,window.sessionStorage];" +
+            "for(var i=0;i<areas.length;i++){var st=areas[i];if(!st)continue;" +
+            "for(var j=0;j<st.length;j++){var k=st.key(j);var v=st.getItem(k)||'';" +
+            "var m=v.match(/eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+/);" +
+            "if(m)return m[0];}}return '';}catch(e){return '';}})()"
+        web.evaluateJavascript(js) { raw ->
+            var tk = (raw ?: "").trim()
+            if (tk.length >= 2 && tk.startsWith("\"") && tk.endsWith("\"")) tk = tk.substring(1, tk.length - 1)
+            onFound(tk)
+        }
+    }
+
+    // ── 库库 AI（百度文库 GenFlowPro）────────────────────────────────
+
+    private val KUKU_URL = "https://kuku.baidu.com/"
+
+    private fun kukuFlow() {
+        status.text = "在下方登录百度账号：回到库库首页后会自动采集 Cookie（要含 BDUSS）"
+        web.loadUrl(KUKU_URL)
+    }
+
+    /**
+     * 采集库库 Cookie。
+     *
+     * `BDUSS` 是 `.baidu.com` 域上的登录态，登录页（passport.baidu.com）下完就落在
+     * kuku 域可见的范围里，所以 `getCookie("https://kuku.baidu.com")` 能整串拿到；
+     * 拿不到时退到 `www.baidu.com`（同一份 Cookie 域）。
+     */
+    private fun kukuCapture(auto: Boolean) {
+        if (!trustOk("当前页面不在百度域内，请先打开 kuku.baidu.com", auto)) return
+        val ck = domainCookie("https://kuku.baidu.com", "https://www.baidu.com")
+        if (ck.isBlank() || !KukuCheckin.hasSession(ck)) {
+            if (!auto) status.text = "Cookie 里没有 BDUSS：还没登录，请在下方完成登录后再点「确认」"
+            return
+        }
+        if (toList) { persistCredToList(P_KUKU, ck, "库库 AI"); return }
+        if (!saveBlocking { cur -> cur.copy(kukuCookie = ck) }) {
+            status.text = "保存失败：本机存储不可写"
+            return
+        }
+        saved = true
+        status.text = "已采集库库 AI Cookie（${ck.length} 字符），可点右上角关闭"
+    }
+
+    // ── MonkeyCode 国内 / 国际 ───────────────────────────────────────
+
+    private fun mkHomeUrl(): String =
+        if (provider == P_MK_AI) "https://monkeycode-ai.net/console/" else "https://monkeycode-ai.com/console/"
+
+    private fun mkFlow() {
+        status.text = "在下方登录 MonkeyCode：回到控制台后会自动采集 Cookie"
+        web.loadUrl(mkHomeUrl())
+    }
+
+    private fun mkCapture(auto: Boolean) {
+        val host = if (provider == P_MK_AI) "monkeycode-ai.net" else "monkeycode-ai.com"
+        if (!trustOk("当前页面不在 MonkeyCode 域内，请先打开 $host", auto)) return
+        val ck = domainCookie("https://$host")
+        if (ck.isBlank() || !MonkeyCodeCheckin.hasSession(ck)) {
+            if (!auto) status.text = "Cookie 里没有会话：还没登录，请在下方完成登录后再点「确认」"
+            return
+        }
+        val label = if (provider == P_MK_AI) "MonkeyCode 国际版" else "MonkeyCode"
+        if (toList) { persistCredToList(provider, ck, label); return }
+        val ok = saveBlocking { cur ->
+            if (provider == P_MK_AI) cur.copy(monkeycodeIntlCookie = ck) else cur.copy(monkeycodeCookie = ck)
+        }
+        if (!ok) {
+            status.text = "保存失败：本机存储不可写"
+            return
+        }
+        saved = true
+        status.text = "已采集 $label Cookie（${ck.length} 字符），可点右上角关闭"
+    }
+
+    // ── Loomy（讯飞）────────────────────────────────────────────────
+
+    private val LOOMY_URL = "https://loomy.xunfei.cn/"
+
+    private fun loomyFlow() {
+        status.text = "在下方登录 Loomy：登录后会自动读取工作区 token，也可以点「确认」手动读取"
+        web.loadUrl(LOOMY_URL)
+    }
+
+    private fun loomyCapture(auto: Boolean) {
+        if (!trustOk("当前页面不在讯飞域内，请先打开 loomy.xunfei.cn", auto)) return
+        jwtFromStorage { tk ->
+            if (tk.isBlank() || !LoomyCheckin.hasSession(tk)) {
+                if (!auto) status.text = "没在页面存储里找到 token：请确认已登录，或点「粘贴」手动填"
+                return@jwtFromStorage
+            }
+            if (saved) return@jwtFromStorage
+            if (toList) { persistCredToList(P_LOOMY, tk, "Loomy"); return@jwtFromStorage }
+            if (!saveBlocking { cur -> cur.copy(loomyToken = tk) }) {
+                status.text = "保存失败：本机存储不可写"
+                return@jwtFromStorage
+            }
+            saved = true
+            status.text = "已采集 Loomy token（${tk.length} 字符），可点右上角关闭"
+        }
+    }
+
+    // ── 小浣熊 Raccoon Work ─────────────────────────────────────────
+
+    private fun rcFlow() {
+        status.text = "在下方登录小浣熊：登录后会自动读取访问令牌，也可以点「确认」手动读取"
+        web.loadUrl(RaccoonCheckin.homeUrl())
+    }
+
+    private fun rcCapture(auto: Boolean) {
+        if (!trustOk("当前页面不在小浣熊域内，请先打开工作台首页", auto)) return
+        jwtFromStorage { tk ->
+            if (tk.isBlank() || !RaccoonCheckin.hasSession(tk)) {
+                if (!auto) status.text = "没在页面存储里找到访问令牌：请确认已登录，或点「粘贴」手动填"
+                return@jwtFromStorage
+            }
+            if (saved) return@jwtFromStorage
+            if (toList) { persistCredToList(P_RC, tk, "小浣熊"); return@jwtFromStorage }
+            if (!saveBlocking { cur -> cur.copy(raccoonToken = tk) }) {
+                status.text = "保存失败：本机存储不可写"
+                return@jwtFromStorage
+            }
+            saved = true
+            status.text = "已采集小浣熊 token（${tk.length} 字符），可点右上角关闭"
+        }
+    }
+
+    // ── AutoClaw 中 / 国际：没有网页可登录 ──────────────────────────
+
+    private fun acFlow() {
+        val label = if (provider == P_AC_AI) "AutoClaw 国际版" else "AutoClaw"
+        status.text = "$label 的 token 只能从桌面客户端复制：" +
+            "打开桌面端登录后，在「签到配置」那张卡里粘贴 access token，本机不保存其他任何东西"
+        // 不加载任何页面：这里没有可信的网页入口，硬开一个猜的地址只会给用户一个 404。
+    }
 
     private val HW_HOME_URL = "https://devcloud.cn-north-4.huaweicloud.com/chat/home"
 
@@ -1969,6 +2185,46 @@ class LoginWebActivity : Activity() {
             }
             status.text = "正在读取墨宝 token…"
             mbCapture(false)
+            return
+        }
+        if (provider == P_KUKU) {
+            if (saved) {
+                status.text = "库库 AI Cookie 已保存，可以点「关闭」返回"
+                return
+            }
+            status.text = "正在确认登录状态并采集库库 Cookie…"
+            kukuCapture(false)
+            return
+        }
+        if (provider == P_MK || provider == P_MK_AI) {
+            if (saved) {
+                status.text = "MonkeyCode Cookie 已保存，可以点「关闭」返回"
+                return
+            }
+            status.text = "正在确认登录状态并采集 MonkeyCode Cookie…"
+            mkCapture(false)
+            return
+        }
+        if (provider == P_LOOMY) {
+            if (saved) {
+                status.text = "Loomy token 已保存，可以点「关闭」返回"
+                return
+            }
+            status.text = "正在读取 Loomy token…"
+            loomyCapture(false)
+            return
+        }
+        if (provider == P_RC) {
+            if (saved) {
+                status.text = "小浣熊 token 已保存，可以点「关闭」返回"
+                return
+            }
+            status.text = "正在读取小浣熊 token…"
+            rcCapture(false)
+            return
+        }
+        if (provider == P_AC || provider == P_AC_AI) {
+            status.text = "AutoClaw 的 token 只能从桌面客户端复制：请把 token 粘贴到「签到配置」里对应那张卡"
             return
         }
         if (provider != P_TRAE && provider != P_MM && !wbState.isNullOrBlank()) {

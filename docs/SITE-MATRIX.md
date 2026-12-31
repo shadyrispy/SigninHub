@@ -56,6 +56,11 @@
 | `chatglm` | `zhipu`（`ZhipuCheckin`，本地算 `X-Sign`，含 refresh 续期） | 完整，**比 L0NE-6 的 `chatglm_daily.py` 更全** |
 | `dumate` | `qianfan`（`DumateCheckin`，Cookie + `csrftoken`） | 完整 |
 | `doubao` | 见 §3.1 | — |
+| `autoclaw_cn` / `autoclaw_intl` | `autoclaw` / `autoclaw_intl`（`AutoClawCheckin`，桌面端 2.6 签到卡） | 完整（多账号；无续期回写） |
+| `loomy` | `loomy`（`LoomyCheckin`，工作区接口 + 签后回读） | 签到完整；新手任务不做（不自报） |
+| `kuku` | `kuku`（`KukuCheckin`，passport 换发 genflowpro STOKEN） | 签到完整；旧 freepoint 不做 |
+| `raccoon` | `raccoon`（`RaccoonCheckin`，判据是账单当日 `daily_grant`） | 签到完整；滑块每日额外积分需手动 |
+| `monkeycode` / `monkeycode_intl` | `monkeycode` / `monkeycode_intl`（`MonkeyCodeCheckin`，本地解 Cap PoW） | 签到完整；兑换码不做 |
 
 > SigninHub 独有、L0NE-6 没有的：`traesolo`、华为码道（`huawei`）。这两家不用回来对 L0NE-6。
 >
@@ -66,7 +71,10 @@
 
 ### 3.3 还没人做（第二批以后，本批不做）
 
-`agentrouter`、`astudio`、`atomcode`、`autoclaw_cn`、`autoclaw_intl`、`baipiao`、`bohrium`、`codar`、`codearts`、`croli`、`deepaicode`、`inkstone`、`kakou`、`kuku`、`loomy`、`meoo`、`mobileclaw`、`modelscope`、`monkeycode`、`newapi`、`officeace`、`quwork`、`raccoon`、`sub2api`、`tabbit_cn`、`tabbit_intl`、`teleagent`、`trustoken`、`xingchi`、`zcode_cn`、`zcode_intl`。
+`agentrouter`、`astudio`、`atomcode`、`baipiao`、`bohrium`、`codar`、`codearts`、`croli`、`deepaicode`、`inkstone`、`kakou`、`meoo`、`mobileclaw`、`modelscope`、`newapi`、`officeace`、`quwork`、`sub2api`、`tabbit_cn`、`tabbit_intl`、`teleagent`、`trustoken`、`xingchi`、`zcode_cn`、`zcode_intl`。
+
+> 2026-12-31 第二批已把 `autoclaw_cn`/`autoclaw_intl`/`loomy`/`kuku`/`raccoon`/`monkeycode`/`monkeycode_intl`
+> 七个脚本接成 provider（见 §3.2），从上面这份候选里划掉了。
 
 补法统一：照 §4.2 的草稿范式（Kotlin 端 + Python 镜像），协议直接读 `l0ne6/<key>_daily.py` 的模块 docstring —— 那批脚本每个都在文件头写了接口、签名、判据。**不要**把 Python 打进 APK，也不要为了复用去引 Chaquopy：SigninHub 的端上路径是纯 Kotlin + OkHttp，这一条不要破。
 

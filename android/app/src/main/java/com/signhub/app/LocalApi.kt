@@ -327,6 +327,13 @@ class LocalApi(private val ctx: Context) {
             "wpscomate" to "wpscomate",
             "wpslingxi" to "wpslingxi",
             "mobook" to "mobook",
+            "autoclaw" to "autoclaw",
+            "autoclaw_intl" to "autoclaw_intl",
+            "loomy" to "loomy",
+            "kuku" to "kuku",
+            "raccoon" to "raccoon",
+            "monkeycode" to "monkeycode",
+            "monkeycode_intl" to "monkeycode_intl",
         )
         // 豆包 V2.75 起搁置（DoubaoWebCheckin.ENABLED=false）：兜底配置里也不列，
         // 否则电脑端/前端会多出一张点了就报错的空卡片。
@@ -611,29 +618,83 @@ class LocalApi(private val ctx: Context) {
     // CredAccountStore 里。合并口径与 Trae / Qoder / MiniMax 完全一致：主账号在前、
     // 同凭据不重复签，所以「应签账号数」= 这个列表的长度。
 
+    /**
+     * 所有「凭据型」provider（一份凭据 = 一个账号，走 [CredAccountStore] 多账号）。
+     *
+     * status / isReady / allDoneToday / checkinAll / 前端配置卡 全部按这个清单遍历，
+     * 新增一家只改这里 + [credMainOf] / [credHasSession] / [credRunOnce] / [CredAccountStore.of]，
+     * 不要再在各处手写 provider 名字（第一批就是这样漏过两处）。
+     */
+    private val CRED_PROVIDERS = listOf(
+        "wpscomate", "wpslingxi", "mobook",
+        "autoclaw", "autoclaw_intl", "loomy", "kuku", "raccoon",
+        "monkeycode", "monkeycode_intl",
+    )
+
+    /** 「这份凭据为什么不算登录态」的结构提示，只用于文案。 */
+    private fun credShapeHint(key: String): String = when (key) {
+        "wpscomate", "wpslingxi" -> "WPS 看 wps_sid"
+        "mobook" -> "墨宝看 JWT 能否解出 userId"
+        "autoclaw", "autoclaw_intl" -> "AutoClaw 看 access token 形态"
+        "loomy" -> "Loomy 看 session token 形态"
+        "kuku" -> "库库看 BDUSS / PTOKEN"
+        "raccoon" -> "小浣熊看 Bearer token"
+        "monkeycode", "monkeycode_intl" -> "MonkeyCode 看会话 Cookie"
+        else -> "请重新登录一次"
+    }
+
     /** 设置页里那家的「主账号」凭据。 */
     private fun credMainOf(key: String, s: AppSettings): String = when (key) {
         "wpscomate" -> s.wpsComateCookie
         "wpslingxi" -> s.wpsLingxiCookie
         "mobook" -> s.moBookToken
+        "autoclaw" -> s.autoclawToken
+        "autoclaw_intl" -> s.autoclawIntlToken
+        "loomy" -> s.loomyToken
+        "kuku" -> s.kukuCookie
+        "raccoon" -> s.raccoonToken
+        "monkeycode" -> s.monkeycodeCookie
+        "monkeycode_intl" -> s.monkeycodeIntlCookie
         else -> ""
     }
 
     /** 凭据的名称，只用于文案。 */
-    private fun credKind(key: String): String = if (key == "mobook") "token" else "Cookie"
+    private fun credKind(key: String): String = when (key) {
+        "mobook", "autoclaw", "autoclaw_intl", "loomy", "raccoon" -> "token"
+        else -> "Cookie"
+    }
+
+    /** 凭据型 provider 的中文名，只用于文案（提示语、错误信息）。 */
+    private fun credLabel(key: String): String = when (key) {
+        "wpscomate" -> "WPS Comate"
+        "wpslingxi" -> "WPS 灵犀"
+        "mobook" -> "墨宝"
+        "autoclaw" -> "AutoClaw"
+        "autoclaw_intl" -> "AutoClaw 国际版"
+        "loomy" -> "Loomy"
+        "kuku" -> "库库 AI"
+        "raccoon" -> "小浣熊"
+        "monkeycode" -> "MonkeyCode"
+        "monkeycode_intl" -> "MonkeyCode 国际版"
+        else -> key
+    }
 
     /** 没有任何凭据时的提示（与 isReady 的口径一致）。 */
-    private fun credHint(key: String): String = when (key) {
-        "wpscomate" -> "缺少 Cookie：点「登录 WPS Comate」在站内登录一次"
-        "wpslingxi" -> "缺少 Cookie：点「登录 WPS 灵犀」在站内登录一次"
-        else -> "缺少 token：点「登录墨宝」在站内登录一次"
-    }
+    private fun credHint(key: String): String =
+        "缺少${credKind(key)}：点「登录 ${credLabel(key)}」在站内登录一次即可采集"
 
     /** 这份凭据在结构上像不像一份登录态（只看形状，不联网）。 */
     private fun credHasSession(key: String, cred: String): Boolean = when (key) {
         "wpscomate" -> WpsComateCheckin.hasSession(cred)
         "wpslingxi" -> WpsLingxiCheckin.hasSession(cred)
         "mobook" -> MoBookCheckin.hasSession(cred)
+        "autoclaw" -> AutoClawCheckin.hasSession(cred)
+        "autoclaw_intl" -> AutoClawCheckin.hasSession(cred)
+        "loomy" -> LoomyCheckin.hasSession(cred)
+        "kuku" -> KukuCheckin.hasSession(cred)
+        "raccoon" -> RaccoonCheckin.hasSession(cred)
+        "monkeycode" -> MonkeyCodeCheckin.hasSession(cred)
+        "monkeycode_intl" -> MonkeyCodeCheckin.hasSession(cred)
         else -> false
     }
 
@@ -641,6 +702,13 @@ class LocalApi(private val ctx: Context) {
     private suspend fun credRunOnce(key: String, cred: String): CheckinResult = when (key) {
         "wpscomate" -> WpsComateCheckin.run(cred)
         "wpslingxi" -> WpsLingxiCheckin.run(cred)
+        "autoclaw" -> AutoClawCheckin.run(cred, intl = false)
+        "autoclaw_intl" -> AutoClawCheckin.run(cred, intl = true)
+        "loomy" -> LoomyCheckin.run(cred)
+        "kuku" -> KukuCheckin.run(cred)
+        "raccoon" -> RaccoonCheckin.run(cred)
+        "monkeycode" -> MonkeyCodeCheckin.run(cred, intl = false)
+        "monkeycode_intl" -> MonkeyCodeCheckin.run(cred, intl = true)
         else -> MoBookCheckin.run(cred)
     }
 
@@ -950,13 +1018,20 @@ class LocalApi(private val ctx: Context) {
             Triple("wpscomate", "WPS Comate", "comate.wps.cn"),
             Triple("wpslingxi", "WPS 灵犀", "lingxi.wps.cn"),
             Triple("mobook", "墨宝", "mobook.me"),
+            Triple("autoclaw", "AutoClaw", "autoglm-acceleration-api.zhipuai.cn"),
+            Triple("autoclaw_intl", "AutoClaw 国际版", "autoglm-api.autoglm.ai"),
+            Triple("loomy", "Loomy", "loomy.xunfei.cn"),
+            Triple("kuku", "库库 AI", "kuku.baidu.com"),
+            Triple("raccoon", "小浣熊", "raccoon-work"),
+            Triple("monkeycode", "MonkeyCode", "monkeycode-ai.com"),
+            Triple("monkeycode_intl", "MonkeyCode 国际版", "monkeycode-ai.net"),
         ).forEach { (pk, plabel, phost) ->
             val accs = credList(pk, s)
             val ok = accs.any { credHasSession(pk, it.cred) }
             val kind = credKind(pk)
             val issues = buildList {
                 if (accs.isEmpty()) add(credHint(pk))
-                else if (!ok) add("$kind 里没有有效登录态（WPS 看 wps_sid、墨宝看 JWT）：请重新登录一次")
+                else if (!ok) add("$kind 里没有有效登录态（${credShapeHint(pk)}）：请重新登录一次")
             }
             rows.put(providerRow(
                 key = pk, label = plabel, mode = pk,
@@ -1531,6 +1606,27 @@ class LocalApi(private val ctx: Context) {
             })
         })
 
+        // 第二批（2026-12-31）：AutoClaw 中/国际、Loomy、库库 AI、小浣熊、MonkeyCode 中/国际。
+        // 全是「一份凭据 = 一个账号」，凭据类型见 credKind()。
+        listOf(
+            "autoclaw" to "autoclaw",
+            "autoclaw_intl" to "autoclaw_intl",
+            "loomy" to "loomy",
+            "kuku" to "kuku",
+            "raccoon" to "raccoon",
+            "monkeycode" to "monkeycode",
+            "monkeycode_intl" to "monkeycode_intl",
+        ).forEach { (pk, mode) ->
+            providers.put(pk, JSONObject().apply {
+                put("enabled", true)
+                put("mode", mode)
+                put(pk, JSONObject().apply {
+                    put(if (credKind(pk) == "token") "token" else "cookie", mask(credMainOf(pk, s)))
+                    put("proxy", "")
+                })
+            })
+        }
+
         return JSONObject().apply {
             put("providers", providers)
             put("notify", JSONObject().apply {
@@ -1665,6 +1761,27 @@ class LocalApi(private val ctx: Context) {
             ps.optJSONObject("mobook")?.optJSONObject("mobook")?.let { o2 ->
                 ns = ns.copy(moBookToken = pickCred(o2, "token", ns.moBookToken))
             }
+            ps.optJSONObject("autoclaw")?.optJSONObject("autoclaw")?.let { o2 ->
+                ns = ns.copy(autoclawToken = pickCred(o2, "token", ns.autoclawToken))
+            }
+            ps.optJSONObject("autoclaw_intl")?.optJSONObject("autoclaw_intl")?.let { o2 ->
+                ns = ns.copy(autoclawIntlToken = pickCred(o2, "token", ns.autoclawIntlToken))
+            }
+            ps.optJSONObject("loomy")?.optJSONObject("loomy")?.let { o2 ->
+                ns = ns.copy(loomyToken = pickCred(o2, "token", ns.loomyToken))
+            }
+            ps.optJSONObject("kuku")?.optJSONObject("kuku")?.let { o2 ->
+                ns = ns.copy(kukuCookie = pickCred(o2, "cookie", ns.kukuCookie))
+            }
+            ps.optJSONObject("raccoon")?.optJSONObject("raccoon")?.let { o2 ->
+                ns = ns.copy(raccoonToken = pickCred(o2, "token", ns.raccoonToken))
+            }
+            ps.optJSONObject("monkeycode")?.optJSONObject("monkeycode")?.let { o2 ->
+                ns = ns.copy(monkeycodeCookie = pickCred(o2, "cookie", ns.monkeycodeCookie))
+            }
+            ps.optJSONObject("monkeycode_intl")?.optJSONObject("monkeycode_intl")?.let { o2 ->
+                ns = ns.copy(monkeycodeIntlCookie = pickCred(o2, "cookie", ns.monkeycodeIntlCookie))
+            }
         }
 
         o.optJSONObject("scheduler")?.let { sc ->
@@ -1773,6 +1890,34 @@ class LocalApi(private val ctx: Context) {
             "mobook" -> {
                 if (had(s.moBookToken)) cleared.add("mobook.token")
                 ns = ns.copy(moBookToken = "")
+            }
+            "autoclaw" -> {
+                if (had(s.autoclawToken)) cleared.add("autoclaw.token")
+                ns = ns.copy(autoclawToken = "")
+            }
+            "autoclaw_intl" -> {
+                if (had(s.autoclawIntlToken)) cleared.add("autoclaw_intl.token")
+                ns = ns.copy(autoclawIntlToken = "")
+            }
+            "loomy" -> {
+                if (had(s.loomyToken)) cleared.add("loomy.token")
+                ns = ns.copy(loomyToken = "")
+            }
+            "kuku" -> {
+                if (had(s.kukuCookie)) cleared.add("kuku.cookie")
+                ns = ns.copy(kukuCookie = "")
+            }
+            "raccoon" -> {
+                if (had(s.raccoonToken)) cleared.add("raccoon.token")
+                ns = ns.copy(raccoonToken = "")
+            }
+            "monkeycode" -> {
+                if (had(s.monkeycodeCookie)) cleared.add("monkeycode.cookie")
+                ns = ns.copy(monkeycodeCookie = "")
+            }
+            "monkeycode_intl" -> {
+                if (had(s.monkeycodeIntlCookie)) cleared.add("monkeycode_intl.cookie")
+                ns = ns.copy(monkeycodeIntlCookie = "")
             }
             else -> return """{"ok":false,"error":"unknown provider:$key"}"""
         }
@@ -2015,6 +2160,19 @@ class LocalApi(private val ctx: Context) {
                     else if (!ok) put("这份 token 解不出 userId/appId：不是墨宝 JWT 或已失效")
                 })
             }
+            "autoclaw", "autoclaw_intl", "loomy", "kuku", "raccoon",
+            "monkeycode", "monkeycode_intl" -> JSONObject().apply {
+                val cred = credMainOf(key, s)
+                val ok = credHasSession(key, cred)
+                put("reachable", ok)
+                put("auth_ok", ok)
+                put("cred_len", cred.length)
+                put("accounts", credList(key, s).size)
+                put("issues", JSONArray().apply {
+                    if (cred.isBlank()) put(credHint(key))
+                    else if (!ok) put("${credKind(key)} 里没有有效登录态（${credShapeHint(key)}）")
+                })
+            }
             else -> JSONObject().put("ok", false).put("error", "未知服务")
         }.toString()
     }
@@ -2060,10 +2218,8 @@ class LocalApi(private val ctx: Context) {
         // 三处口径不一致就会出现「isReady 说没配好、allOkOf 又要求 1 条记录」的死结。
         val hwExpect = hwList(s).count { hwUsable(it.cookie) }
 
-        // 凭据型三家（多账号）：应签账号数 = 合并列表长度，与 checkinAll 派发的 job 数一一对应
-        val wcExpect = credList("wpscomate", s).size
-        val lxExpect = credList("wpslingxi", s).size
-        val mbExpect = credList("mobook", s).size
+        // 凭据型（多账号）：应签账号数 = 合并列表长度，与 checkinAll 派发的 job 数一一对应
+        val credExpect = CRED_PROVIDERS.associateWith { credList(it, s).size }
 
         var active = 0
         if (isReady("workbuddy", s)) { active++; if (!allOkOf("workbuddy", wbExpect)) return false }
@@ -2076,9 +2232,12 @@ class LocalApi(private val ctx: Context) {
         if (DoubaoWebCheckin.ENABLED && isReady("doubao", s)) { active++; if (!allOkOf("doubao", 1)) return false }
         if (isReady("zhipu", s)) { active++; if (!allOkOf("zhipu", 1)) return false }
         if (isReady("qianfan", s)) { active++; if (!allOkOf("qianfan", 1)) return false }
-        if (isReady("wpscomate", s)) { active++; if (!allOkOf("wpscomate", wcExpect)) return false }
-        if (isReady("wpslingxi", s)) { active++; if (!allOkOf("wpslingxi", lxExpect)) return false }
-        if (isReady("mobook", s)) { active++; if (!allOkOf("mobook", mbExpect)) return false }
+        CRED_PROVIDERS.forEach { ck ->
+            if (isReady(ck, s)) {
+                active++
+                if (!allOkOf(ck, credExpect[ck] ?: 0)) return false
+            }
+        }
         return active > 0
     }
 
@@ -2108,8 +2267,8 @@ class LocalApi(private val ctx: Context) {
             s.dbCookie.isNotBlank() && DoubaoWebCheckin.hasSession(s.dbCookie)
         "zhipu" -> s.zpCookie.isNotBlank() && ZhipuCheckin.hasSession(s.zpCookie)
         "qianfan" -> s.qfCookie.isNotBlank() && DumateCheckin.hasSession(s.qfCookie)
-        // 凭据型三家（多账号）：列表里任一账号的凭据形状可用即算就绪。
-        "wpscomate", "wpslingxi", "mobook" -> credList(key, s).any { credHasSession(key, it.cred) }
+        // 凭据型（多账号）：列表里任一账号的凭据形状可用即算就绪。
+        in CRED_PROVIDERS -> credList(key, s).any { credHasSession(key, it.cred) }
         else -> false
     }
 
@@ -2370,7 +2529,7 @@ class LocalApi(private val ctx: Context) {
         // 派发口径与 allDoneToday 的应签账号数严格一致（都取 credList 的长度）：
         // 结构上不像登录态的凭据不联网，直接在 job 里产出 fail —— 否则那个账号
         // 永远「待签」，而 allDoneToday 按账号数判完成，会永远判不完成。
-        val credJobs = listOf("wpscomate", "wpslingxi", "mobook").associateWith { credList(it, s) }
+        val credJobs = CRED_PROVIDERS.associateWith { credList(it, s) }
         credJobs.forEach { (ck, caccs) ->
             // 整家都没就绪（一个形状正确的凭据都没有）时整家跳过，与 status() 的
             // 「未就绪（会跳过）」文案一致；有就绪账号时才逐账号派发。
@@ -3467,6 +3626,22 @@ class LocalApi(private val ctx: Context) {
                 .put("ready", mbOk)
                 .put("detail", if (!mbOk) "未登录（会跳过）"
                     else credDetail(credList("mobook", s).size, "JWT 就绪 · 签到后回读确认")))
+
+            listOf(
+                Triple("autoclaw", "AutoClaw", "签到卡就绪 · 走桌面端 2.6 连续签到"),
+                Triple("autoclaw_intl", "AutoClaw 国际版", "签到卡就绪 · 国际站独立账号"),
+                Triple("loomy", "Loomy", "token 就绪 · 签后回读 businessDate"),
+                Triple("kuku", "库库 AI", "Cookie 就绪 · 按需换发 genflowpro STOKEN"),
+                Triple("raccoon", "小浣熊", "token 就绪 · 判据是账单里的当日发放"),
+                Triple("monkeycode", "MonkeyCode", "Cookie 就绪 · 本地解 Cap PoW 后签到"),
+                Triple("monkeycode_intl", "MonkeyCode 国际版", "Cookie 就绪 · 国际站独立账号"),
+            ).forEach { (pk, plabel, pdetail) ->
+                val okNow = isReady(pk, s)
+                provs.put(JSONObject().put("key", pk).put("label", plabel)
+                    .put("ready", okNow)
+                    .put("detail", if (!okNow) "未登录（会跳过）"
+                        else credDetail(credList(pk, s).size, pdetail)))
+            }
         }
         o.put("providers", provs)
         return o.toString()

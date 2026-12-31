@@ -39,6 +39,13 @@
 | `wpscomate` | WPS Comate | 整站 Cookie（判据 `wps_sid`） | `comate.wps.cn` + ops 网关 `plus.wps.cn` | ✅ `CredAccountStore.wpsComate` | ✖ |
 | `wpslingxi` | WPS 灵犀 | 整站 Cookie（判据 `wps_sid`） | `lingxi.wps.cn`（兜底 `lingxi.kdocs.cn`） | ✅ `CredAccountStore.wpsLingxi` | ✖ |
 | `mobook` | 墨宝 MoBook | 一条 JWT（同时当 `authorization` 与 `session_id`） | `api-gateway.shuwenda.com` | ✅ `CredAccountStore.moBook` | ✖ |
+| `autoclaw` | AutoClaw（智谱桌面端 2.6） | 桌面端 Bearer access token | `autoglm-acceleration-api.zhipuai.cn` | ✅ `CredAccountStore.autoClaw` | ✖ |
+| `autoclaw_intl` | AutoClaw 国际版 | 同上，另一套账号体系 | `autoglm-api.autoglm.ai` | ✅ `CredAccountStore.autoClawIntl` | ✖ |
+| `loomy` | Loomy（讯飞 2.0） | 工作区 session token（JWT） | `loomy.xunfei.cn` | ✅ `CredAccountStore.loomy` | ✖ |
+| `kuku` | 库库 AI（百度文库 GenFlowPro） | 整站 Cookie（`BDUSS` + `PTOKEN`） | `kuku.baidu.com` + `passport.baidu.com` | ✅ `CredAccountStore.kuku` | ✖ |
+| `raccoon` | 小浣熊 Raccoon Work | Bearer token | 小浣熊主站（`RaccoonCheckin.HOST`） | ✅ `CredAccountStore.raccoon` | ✅ 余额（`available_points`） |
+| `monkeycode` | MonkeyCode 国内版 | 会话 Cookie（`monkeycode_ai_session`） | `monkeycode-ai.com` | ✅ `CredAccountStore.monkeyCode` | ✅ 余额（`balance`/1000） |
+| `monkeycode_intl` | MonkeyCode 国际版 | 同上，另一套账号 | `monkeycode-ai.net` | ✅ `CredAccountStore.monkeyCodeIntl` | ✅ 同上 |
 
 ### 1.1 各家调用的接口（改协议时先看这里）
 
@@ -105,6 +112,47 @@
 **墨宝**（`MoBookCheckin`）
 - `{api}/.../getUserCheckinActivity` → `dailyCheckin` → 回读 `checkinStatus`
 - 头：`authorization` 与 `session_id` 同填 JWT、`platform: web`、`source_system: dcg-agent-web`
+
+**AutoClaw 中/国际**（`AutoClawCheckin`）
+- `GET {userapi}/asset-operation/api/v1/checkin/card`（读今日卡）→
+  `POST .../checkin/claim`（body `{"client_request_id": sha256(token|biz_date) 派生的 UUID`）→ 回读卡
+- 头：`X-Version: 2.6.0`、`X-Product: autoclaw`、`X-Tm: win`、`X-Lang: zh-CN`、
+  `X-Channel: official`、`X-Auth-Appid: 100003`、`X-Auth-TimeStamp`、`X-Auth-Sign = md5(appid&ts&appkey)`
+- 业务码：`650304` 已领 / `650302` 发放中 / `650301` 不满足条件 / `650303` 身份不可用 /
+  `410000`+`400000`+401 = 登录态过期（`authFailed`）
+- 2026-12-18 起旧任务路由 `autoclaw-task-list` / `task-complete` 已下线（404 = 已下线，不是失败）
+
+**Loomy**（`LoomyCheckin`）
+- `GET {ws}/api/workspace/auth/points-summary` → `data.dailyCheckIn.status`
+- `POST {ws}/api/workspace/points/daily-check-in`（body `{"businessDate":"YYYY-MM-DD"}`，北京日）→
+  回读 `status == "claimed"` 且 `businessDate` 一致才算成功
+- 头：`Authorization: Bearer`、`token`、`x-loomy-client: loomy-desktop/2.0.2`；GET **不带** `Content-Type`
+- 要人机验证时回 `FREE_REWARD_VERIFICATION_REQUIRED`/`verificationId` → 报「需人工验证」，不重试
+- 旧 `loomyad /api/v1/points/first-login` 已失效（照样回成功但不到账）
+
+**库库 AI**（`KukuCheckin`）
+- Cookie(`BDUSS`+`PTOKEN`) → `POST passport.baidu.com/v3/login/api/auth`（表单，`sig=md5(...sign_key)`）
+  换发 `stoken_list.genflowpro`；Cookie 里已有 `STOKEN` 则直接用
+- `GET {base}/api/genflowpro/common/userreport?...` 取 `data.uk`
+- `POST {base}/act/v2/<act>/homepage?uid=&tid=291651792210&...` 读 `data.signed_today`
+- `POST .../signin` → 900ms 后回读 homepage，`signed_today === true` 才算成功
+- `errno=8001/8002` 是风控；`errno=-6` 是会话令牌作用域不对（要 genflowpro 的 STOKEN）
+
+**小浣熊**（`RaccoonCheckin`）
+- `GET /api/web/office/v3/setting_info`（触发当日发放，头带 `X-Raccoon-Language: zh`）
+- `GET /api/web/auth/v1/user_info`（延期当日积分，best-effort）
+- `GET /api/web/points/v1/balance` → `data.available_points`
+- `GET /api/web/points/v2/bills?paging.limit=60&type=income` → 找 `biz_type == "daily_grant"` 且北京日期为今天
+- 头：`Authorization: Bearer`、`X-Client-Name: raccoon-work`、`X-Client-Platform: desktop-windows`、
+  `X-Client-Version: v1.1.5`；`code == 200003` 也是登录态失效
+
+**MonkeyCode 中/国际**（`MonkeyCodeCheckin`）
+- `GET /api/v1/users/wallet/checkin` → `data.checked_in`
+- `POST /api/v1/public/captcha/challenge` → `{challenge:{c,s,d}, token, expires}`，本地解 Cap PoW
+  （FNV-1a + xorshift 生成器 + sha256 前 d 个 nibble）
+- `POST /api/v1/public/captcha/redeem`（`{token, solutions}`）→ `data.token`
+- `POST /api/v1/users/wallet/checkin`（`{captcha_token}`）→ 回读 `checked_in == true`
+- 信封 `{code, message, data}`，`code != 0` 即失败；钱包 `balance` 是千分之一积分
 
 ## 2. 新增 provider 的接入清单
 
@@ -196,13 +244,24 @@ L0NE-6 侧钉在 `UPSTREAM.json` 的 commit 已等于各仓库最新 commit（41
   **手机端做不了**，只能用设备头近似；国际版 claim 可能被判风险。
 - 智谱的任务中心 / 活动抽奖 / 夏日领取、DuMate 的成长计划、WorkBuddy 的部分互动玩法
   在 L0NE-6 脚本里有、我们没接（属于「多做的玩法」，不是接口变更）。
-- WPS Comate / 灵犀 / 墨宝 没有积分资产卡（余额口径未验）。
+- WPS Comate / 灵犀 / 墨宝 / AutoClaw / Loomy / 库库 没有积分资产卡（余额口径未验）；
+  小浣熊与 MonkeyCode 两家有（读余额接口）。
+- **Loomy 新手任务（8 项 / 10000 分）不自动上报**：脚本那一步是把「已完成」自报给上游换积分，
+  等于伪造任务进度，本 app 不做。只做每日签到。
+- **小浣熊 `daily_point_claim` 的每日额外积分要过阿里云滑块**（官方脚本用 Playwright 打网页），
+  APK 里做不到：报告里如实写「待领取，请去网页工作台手动过验证码」，不当失败重试。
+- **AutoClaw 没有网页端**：token 只能从桌面客户端复制后粘贴，站内采集按钮只给提示、不打开页面。
+- 七家都**没有 token 续期回写**：过期后统一报 `authFailed`，提示重新登录（与 WPS 三家同口径）。
 
 ## 6. README 与实际代码不一致（重要）
 
-上游 README「支持平台」表里还列了 **AStudio / 讯飞 Loomy / TeleAgent / 小浣熊**，
-但本 fork 的 Android 代码里**没有**这四家（`git ls-tree` 只有 34 个 `.kt`，无对应实现）。
-这四家不是「已支持」，只能按 §2 从零接入。L0NE-6 里它们对应的脚本仍在可选清单中。
+上游 README「支持平台」表里还列了 **AStudio / 讯飞 Loomy / TeleAgent / 小浣熊**。
+2026-12-31 之前这四家在代码里**一家都没有**（当时 34 个 `.kt` 全无命中）。
+
+现在 **Loomy 与小浣熊已按 §2 从零接入**（`LoomyCheckin` / `RaccoonCheckin`）；
+**AStudio 与 TeleAgent 仍未接入**，README 那句对它们依然不成立。
+
+同批还接了 AutoClaw 中/国际、库库 AI、MonkeyCode 中/国际，共 7 个 provider。
 
 ## 7. 通用工程约定（代码注释里的「AGENTS.md §7」指这里）
 

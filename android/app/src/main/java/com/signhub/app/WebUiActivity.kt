@@ -222,7 +222,10 @@ class WebUiActivity : ComponentActivity() {
             // <a href="content://..."> 能把外部 provider 的数据拉进这个 WebView，
             // 而本页装了 JS 桥 —— 等于给陌生内容开了本机 API 的入口。
             allowContentAccess = false
-            cacheMode = WebSettings.LOAD_DEFAULT
+            // 网页资源打包在 APK 里，升级后 URL 不变；LOAD_DEFAULT 会让 WebView 继续用缓存里的
+            // 旧版 index.html / app.js，导致新版本前端逻辑不生效（实测升级后首页仍显示未配置供应商）。
+            // 这里只加载本地 appassets，直接禁用缓存最稳。
+            cacheMode = WebSettings.LOAD_NO_CACHE
             // 必须尊重 index.html 的 meta viewport，否则按 980px 桌面排版
             useWideViewPort = true
             loadWithOverviewMode = true

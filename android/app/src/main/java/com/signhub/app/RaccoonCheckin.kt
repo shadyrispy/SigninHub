@@ -7,9 +7,13 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
@@ -47,6 +51,14 @@ object RaccoonCheckin {
     private const val KEY = "raccoon"
 
     private const val HOST = "https://xiaohuanxiong.com"
+    private const val AUTH_BASE = "/api/web/auth/v1"
+    private const val AUTHORIZE_PATH = "/code/authorize"
+    private const val EXCHANGE_PATH = "/login_with_authorization_code"
+    private const val OAUTH_APP_NAME = "办公小浣熊客户端"
+    private const val CALLBACK_SCHEME = "office-raccoon"
+    private const val CALLBACK_HOST = "auth"
+    private const val CALLBACK_PATH = "/callback"
+
     private const val SETTINGS_PATH = "/api/web/office/v3/setting_info"
     private const val USER_INFO_PATH = "/api/web/auth/v1/user_info"
     private const val BALANCE_PATH = "/api/web/points/v1/balance"
@@ -73,8 +85,78 @@ object RaccoonCheckin {
     fun hostSuffix(): String = HOST.removePrefix("https://").removePrefix("http://")
         .removePrefix("www.").trimEnd('/')
 
-    /** 登录页首页（站内登录入口）。 */
+    /** 登录页首页（站内登录入口 / 页面存储兜底采集）。 */
     fun homeUrl(): String = HOST + "/"
+
+    /**
+     * 网页授权登录入口（对齐 L0NE-6 `raccoon_login.py` 的 `build_authorize_url`）。
+     *
+     * 小浣熊的 `access_token` 不给普通网页 localStorage：官方网页登录后走
+     * `/code/authorize` → `office-raccoon://auth/callback?code=...&state=...`，
+     * 再由客户端用 code 换 token。WebView 接管这个自定义 scheme 回调即可拿到真令牌。
+     */
+    fun newState(): String = UUID.randomUUID().toString().replace("-", "")
+
+    fun authorizeUrl(state: String): String =
+        HOST + AUTHORIZE_PATH + "?login_source=desktop&appname=" +
+            URLEncoder.encode(OAUTH_APP_NAME, "UTF-8") + "&state=" + state
+
+    fun isCallbackUrl(url: String): Boolean = try {
+        val u = URI(url)
+        CALLBACK_SCHEME.equals(u.scheme, true) &&
+            CALLBACK_HOST.equals(u.host, true) &&
+            CALLBACK_PATH == u.path
+    } catch (e: Exception) {
+        false
+    }
+
+    /** 校验 state 后返回授权码；state 不匹配或缺 code 返回 null（防 CSRF）。 */
+    fun callbackCode(url: String, expectedState: String): String? {
+        return try {
+            val rawQuery = URI(url).rawQuery ?: return null
+            val params = HashMap<String, String>()
+            for (part in rawQuery.split('&')) {
+                val idx = part.indexOf('=')
+                if (idx <= 0) continue
+                params[URLDecoder.decode(part.substring(0, idx), "UTF-8")] =
+                    URLDecoder.decode(part.substring(idx + 1), "UTF-8")
+            }
+            val code = params["code"].orEmpty()
+            val state = params["state"].orEmpty()
+            if (code.isBlank() || expectedState.isBlank() || state != expectedState) null else code
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** 用授权码换取 Bearer 访问令牌（只读换取，不触发签到）。 */
+    suspend fun exchangeCode(code: String): String = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("authorization_code", code).toString().toRequestBody(JSON)
+        val req = Request.Builder().url(HOST + AUTH_BASE + EXCHANGE_PATH).post(body)
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Accept", "application/json")
+            .addHeader("X-Client-Name", CLIENT_NAME)
+            .addHeader("X-Client-Platform", CLIENT_PLATFORM)
+            .addHeader("X-Client-Version", CLIENT_VERSION)
+            .addHeader("X-Raccoon-Language", "zh")
+            .build()
+        client.newCall(req).execute().use { r ->
+            val text = r.body?.string() ?: ""
+            val doc = try { JSONObject(text.trim()) } catch (e: Exception) {
+                throw ApiError("换取访问令牌失败：接口返回非 JSON（HTTP ${r.code}）", false)
+            }
+            val c = doc.optInt("code", 0)
+            if (c == 200035) throw ApiError("授权码已失效：请重新登录", false)
+            if ((doc.has("code") && c != 0) || r.code !in 200..299) {
+                val msg = doc.optString("message").ifBlank { doc.optString("msg") }
+                throw ApiError("换取访问令牌失败：${msg.ifBlank { "HTTP ${r.code}" }}", false)
+            }
+            val d = data(doc)
+            val tok = d.optString("access_token").ifBlank { d.optString("accessToken") }.trim()
+            if (tok.isBlank()) throw ApiError("换取成功但响应缺少 access_token", false)
+            tok
+        }
+    }
 
     /** 登录态判据：结构判断，token 是长串（JWT 或 opaque），空白即未配置。 */
     fun hasSession(token: String): Boolean {

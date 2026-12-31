@@ -140,6 +140,12 @@
 - `errno=8001/8002` 是风控；`errno=-6` 是会话令牌作用域不对（要 genflowpro 的 STOKEN）
 
 **小浣熊**（`RaccoonCheckin`）
+- 凭据获取：普通网页登录**不会**把 `access_token` 写进 localStorage；登录页走
+  `/code/authorize?login_source=desktop&appname=办公小浣熊客户端&state=<hex>` →
+  `office-raccoon://auth/callback?code=...&state=...`（校验 state）→
+  `POST /api/web/auth/v1/login_with_authorization_code`（`{"authorization_code": code}`）
+  取 `data.access_token`。`LoginWebActivity.shouldOverrideUrlLoading` 接管回调，
+  换取后仍强制 `hasSession + probe` 才落库；另留页面存储扫描与手动粘贴兜底
 - `GET /api/web/office/v3/setting_info`（触发当日发放，头带 `X-Raccoon-Language: zh`）
 - `GET /api/web/auth/v1/user_info`（延期当日积分，best-effort）
 - `GET /api/web/points/v1/balance` → `data.available_points`

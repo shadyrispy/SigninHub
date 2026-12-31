@@ -207,6 +207,8 @@ class LoginWebActivity : Activity() {
     private var pollThread: Thread? = null
     /** MiniMax 网页里顺手 dump 到的昵称（用户 m16091）；空串表示没读到。 */
     @Volatile private var mmNickname = ""
+    /** 小浣熊网页授权的一次性 state（校验 office-raccoon:// 回调，防串号 / CSRF）。 */
+    private var rcState = ""
 
     /**
      * Activity 已销毁标记。
@@ -542,6 +544,38 @@ class LoginWebActivity : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val u = request?.url?.toString() ?: return false
                 currentUrl = u
+                // 小浣熊网页授权回调：office-raccoon://auth/callback?code=...&state=...
+                // 站点把 code 交给这个自定义 scheme，而不是往 localStorage 写 access_token；
+                // 这里拦截后用上游同一路径换取真 access_token，再走强制 hasSession + probe。
+                if (provider == P_RC && !saved && RaccoonCheckin.isCallbackUrl(u)) {
+                    val code = RaccoonCheckin.callbackCode(u, rcState)
+                    if (code.isNullOrBlank()) {
+                        rcState = RaccoonCheckin.newState()
+                        status.text = "小浣熊授权回调异常（state 不匹配或缺少 code），已重置，请重新登录"
+                        view?.post { if (!saved && !destroyed) web.loadUrl(RaccoonCheckin.authorizeUrl(rcState)) }
+                    } else {
+                        status.text = "正在用授权码换取小浣熊访问令牌…"
+                        Thread {
+                            var tok = ""
+                            var err = ""
+                            try {
+                                tok = runBlocking { RaccoonCheckin.exchangeCode(code) }
+                            } catch (e: Exception) {
+                                err = e.message ?: e.javaClass.simpleName
+                            }
+                            ui {
+                                if (destroyed) return@ui
+                                if (tok.isNotBlank()) {
+                                    commitVerifiedCred(P_RC, listOf(tok), "小浣熊", false,
+                                        "换取到的访问令牌未通过服务端校验")
+                                } else {
+                                    status.text = "小浣熊换取访问令牌失败：${err.ifBlank { "未知错误" }}，请重新登录或点「粘贴」手动填"
+                                }
+                            }
+                        }.also { it.isDaemon = true }.start()
+                    }
+                    return true
+                }
                 // MiniMax 的 `agent.minimax.cn/login`（不带 sso=1）是海外/桌面版路由，
                 // 渲染出来只有一个「使用 Google 继续」按钮（国内用户无法登录）。
                 // 只要还没拿到 token，就把它拉回国内统一登录页。
@@ -1404,14 +1438,17 @@ class LoginWebActivity : Activity() {
     // ── 小浣熊 Raccoon Work ─────────────────────────────────────────
 
     private fun rcFlow() {
-        status.text = "在下方登录小浣熊：登录后会自动读取访问令牌，也可以点「确认」手动读取"
-        web.loadUrl(RaccoonCheckin.homeUrl())
+        rcState = RaccoonCheckin.newState()
+        status.text = "在下方登录小浣熊：完成登录后走授权回调自动换取访问令牌；也可点「粘贴」手动填"
+        web.loadUrl(RaccoonCheckin.authorizeUrl(rcState))
     }
 
+    /** 页面存储兜底采集（主路径是 [shouldOverrideUrlLoading] 里的授权码换取）。 */
     private fun rcCapture(auto: Boolean) {
         if (!trustOk("当前页面不在小浣熊域内，请先打开工作台首页", auto)) return
         storageTokenCandidates { cands ->
-            commitVerifiedCred(P_RC, cands, "小浣熊", auto, "没在页面存储里找到访问令牌：请确认已登录，或点「粘贴」手动填")
+            commitVerifiedCred(P_RC, cands, "小浣熊", auto,
+                "没在页面存储里找到访问令牌：请走上方授权登录，或点「粘贴」从请求头 / 桌面 auth.json 复制")
         }
     }
 
@@ -3027,7 +3064,7 @@ class LoginWebActivity : Activity() {
         P_AC_AI to ("AutoClaw 国际版" to "autoglm.ai 那套账号的桌面端 access token，与国内版不通用"),
         P_LOOMY to ("Loomy" to "工作区 session token；登录 loomy.xunfei.cn 后从 Local Storage 复制"),
         P_KUKU to ("库库 AI" to "整串 Cookie（必须含 BDUSS，建议带 PTOKEN）；F12 → Application → Cookies 整行复制"),
-        P_RC to ("小浣熊" to "访问 token（Bearer 后面那一串）；从工作台请求头 authorization 或 Local Storage 复制"),
+        P_RC to ("小浣熊" to "访问 token（Bearer 后面那一串）；从工作台请求头 authorization 或桌面客户端 auth.json 的 access_token 复制"),
         P_MK to ("MonkeyCode" to "整站 Cookie（含 monkeycode_ai_session）；也可以只粘 session 值"),
         P_MK_AI to ("MonkeyCode 国际版" to "monkeycode-ai.net 的整站 Cookie（含 monkeycode_ai_session）"),
         P_TRUST to ("Trustoken 灵石" to "www.trustoken.cn「令牌」页新建/复制的 sk- 令牌，也可写成 令牌 + 竖线 + 用户ID"),

@@ -271,6 +271,9 @@ html[data-theme="light"] .hint.fail .hint-txt,html[data-theme="mint"] .hint.fail
    卡片是 position:absolute，高度与每张卡的 translateY 由 app.js 的 stackLayout() 算，
    所以这里只写静态外观，不要写 nth-child 位移规则 —— inline style 优先级更高，写了也不生效。 */
 .stack-wrap{margin-bottom:20px}
+.stack-empty{padding:22px 16px;border-radius:18px;text-align:center;font-size:13px;color:#9aa3b8;
+  background:linear-gradient(150deg,#1b1f2c,#12141d);border:1px dashed rgba(255,255,255,.14)}
+.onekey[hidden]{display:none}
 /* z-index:0 让 .stack 形成自己的层叠上下文：卡片由 app.js 的 stackLayout() 设
    z-index:1000 来分前后。若不在这里圈起来，这个 1000 会跑进根层叠上下文，
    压过 .tabbar(30) 与 .appbar(25)，卡片滚到底部时就会盖住导航栏、吃掉 tab 的点击。 */

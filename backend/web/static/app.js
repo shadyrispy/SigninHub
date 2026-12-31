@@ -438,7 +438,9 @@
     // 没有 providers 字段 —— 直接 .forEach 会 TypeError，冒到 loadAll 的 catch 变成
     // 「无法连接 … Cannot read properties of undefined (reading 'forEach')」，
     // 真因（服务端 500）完全看不到。同文件其它两处本来就写了 (… || []) 兜底。
-    const providers = (state.status && state.status.providers) || [];
+    // 首页只展示「已启用且凭据就绪」的供应商；未配置就绪的 provider 留到「配置」页处理
+    const providers = ((state.status && state.status.providers) || [])
+      .filter((p) => p && p.enabled !== false && p.ready === true);
     const html = [];
     providers.forEach((p) => {
       // 多账号（用户 m08264 第 ① 条）：/api/status 的 accounts 里一个账号一条，
@@ -511,6 +513,10 @@
       });
     });
     wrap.innerHTML = html.join("");
+    const emptyEl = $("#stackEmpty");
+    if (emptyEl) emptyEl.hidden = providers.length > 0;
+    const oneKeyBtn = $("#oneKey");
+    if (oneKeyBtn) oneKeyBtn.hidden = providers.length === 0;
     $$(".ckbtn", wrap).forEach((btn) => {
       // 签到进行中被轮询重绘时把 busy 补回去（BUGS-v2.63-290 P3-6）
       if (busyKeys.has(btn.closest(".svc").dataset.key)) btn.classList.add("busy");
@@ -832,7 +838,8 @@
     const list = (state.status && state.status.providers) || [];
     let done = 0, total = 0;
     list.forEach((p) => {
-      if (p.enabled === false) return;
+      // 与 renderStack 同一口径：只统计首页会展示的「已启用且就绪」供应商
+      if (!p || p.enabled === false || p.ready !== true) return;
       const accts = (Array.isArray(p.accounts) && p.accounts.length) ? p.accounts : [p];
       total += accts.length;
       accts.forEach((a) => {
@@ -3643,41 +3650,28 @@
       // placeholder=true 表示还没拿到 status，此时未知，先画着避免布局跳动。
       const hasZp = placeholder || !!pZp;
       const hasQf = placeholder || !!pQf;
-      grid.innerHTML = [
-        assetCard("wb", "WorkBuddy", wbCur, wbUsed,
-          pWb ? pWb.ready : (placeholder ? null : false), capOverride, "workbuddy"),
-        assetCard("tr", "Trae Solo",
-          pTrae ? pTrae.total_points : -1, pTrae ? pTrae.used_points : -1,
-          pTrae ? pTrae.ready : (placeholder ? null : false), capOverride, "traesolo"),
-        assetCard("qd", "Qoder CN",
-          pQoder ? pQoder.total_points : -1, pQoder ? pQoder.used_points : -1,
-          pQoder ? pQoder.ready : (placeholder ? null : false), capOverride, "qoder"),
-        assetCard("mm", "MiniMax Code",
-          pMm ? pMm.total_points : -1, pMm ? pMm.used_points : -1,
-          pMm ? pMm.ready : (placeholder ? null : false), capOverride, "minimax"),
-        // 智谱 / 千帆都没有「累计已用」口径（member_info 只给 left_score，DuMate 只给
-        // totalPoints），所以背面永远是「—」，不硬编一个 0 冒充。
-        ...(hasZp ? [assetCard("zp", "智谱清言",
-          pZp ? pZp.total_points : -1, -1,
-          pZp ? pZp.ready : (placeholder ? null : false), capOverride, "zhipu")] : []),
-        ...(hasQf ? [assetCard("qf", "百度千帆",
-          pQf ? pQf.total_points : -1, -1,
-          pQf ? pQf.ready : (placeholder ? null : false), capOverride, "qianfan")] : []),
-        // 华为码道放在最后：2 列网格里它会独占最后一行的左半格，
-        // 用 .asset-card.wide 让它横跨两列，视觉上收尾（见 app.css）。
-        // 积分接口就在签到同域（/chat/snap-manager/v1/statistics/plugin），
-        // 用签到那份 cookie 就能读 —— 所以只有「会话失效」这一种读不到的情况。
-        assetCard("hw", "华为码道",
-          pHw ? pHw.total_points : -1, pHw ? pHw.used_points : -1,
-          pHw ? pHw.ready : (placeholder ? null : false),
-          // 会话失效（portal_ok=false）或接口没给数时，说清是「会话过期」而不是
-          // 笼统的「读取失败」—— 前者是可行动的（重登一次）。
-          // BUGS-v2.46 P2：不要再要求 ready===true —— 「被证实未登录」时 ready 就是 false，
-          // 加了那个条件反而退回「未配置」，用户会以为凭据没保存。
-          (pHw && (pHw.portal_ok === false || (pHw.ready && Number(pHw.total_points) < 0)))
-            ? "会话已失效 · 重新登录" : capOverride,
-          "huawei", "wide"),
-      ].join("");
+      // 首页只展示「已启用且凭据就绪」的供应商资产卡；未配置的不画（与签到卡片同一口径）
+      const readyOf = (p) => !!(p && p.enabled !== false && p.ready === true);
+      const cards = [];
+      if (readyOf(pWb)) cards.push(assetCard("wb", "WorkBuddy", wbCur, wbUsed, true, capOverride, "workbuddy"));
+      if (readyOf(pTrae)) cards.push(assetCard("tr", "Trae Solo",
+        pTrae.total_points, pTrae.used_points, true, capOverride, "traesolo"));
+      if (readyOf(pQoder)) cards.push(assetCard("qd", "Qoder CN",
+        pQoder.total_points, pQoder.used_points, true, capOverride, "qoder"));
+      if (readyOf(pMm)) cards.push(assetCard("mm", "MiniMax Code",
+        pMm.total_points, pMm.used_points, true, capOverride, "minimax"));
+      if (readyOf(pZp)) cards.push(assetCard("zp", "智谱清言",
+        pZp.total_points, -1, true, capOverride, "zhipu"));
+      if (readyOf(pQf)) cards.push(assetCard("qf", "百度千帆",
+        pQf.total_points, -1, true, capOverride, "qianfan"));
+      if (readyOf(pHw)) cards.push(assetCard("hw", "华为码道",
+        pHw.total_points, pHw.used_points, true,
+        (pHw.portal_ok === false || Number(pHw.total_points) < 0)
+          ? "会话已失效 · 重新登录" : capOverride,
+        "huawei", "wide"));
+      grid.innerHTML = cards.join("");
+      const assetPanel = document.getElementById("assetPanel");
+      if (assetPanel) assetPanel.hidden = cards.length === 0;
       bindAssetFlip(grid);
       assetsPainted = true;
     };

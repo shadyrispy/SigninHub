@@ -1181,6 +1181,18 @@ class WebUiActivity : ComponentActivity() {
                     "account.minimax.cn", "agent.minimax.io", "account.minimax.io")
                 "huawei" -> listOf("huaweicloud.com", "devcloud.cn-north-4.huaweicloud.com",
                     "codearts.huaweicloud.com")
+                "doubao" -> listOf("doubao.com", "www.doubao.com")
+                "zhipu" -> listOf("chatglm.cn", "bigmodel.cn")
+                "qianfan" -> listOf("console.bce.baidu.com", "login.bce.baidu.com", "passport.baidu.com")
+                "wpscomate" -> listOf("comate.wps.cn", "account.wps.cn", "wps.cn")
+                "wpslingxi" -> listOf("lingxi.wps.cn", "lingxi.kdocs.cn", "account.wps.cn", "wps.cn", "kdocs.cn")
+                "mobook" -> listOf("mobook.me", "shuwenda.com")
+                "kuku" -> listOf("kuku.baidu.com", "passport.baidu.com")
+                "loomy" -> listOf("loomy.xunfei.cn", "account.xfinfr.com")
+                "raccoon" -> listOf("xiaohuanxiong.com")
+                "monkeycode" -> listOf("monkeycode-ai.com")
+                "monkeycode_intl" -> listOf("monkeycode-ai.net")
+                "trustoken" -> listOf("trustoken.cn", "www.trustoken.cn")
                 else -> emptyList()
             }
             val cm = android.webkit.CookieManager.getInstance()
@@ -1208,7 +1220,14 @@ class WebUiActivity : ComponentActivity() {
             // 没有「按 origin 清 localStorage」的 API，只能整体清。
             // 代价可接受：凭据本身存在 DataStore 里，网页侧只是「记住登录」，
             // 清掉之后下次点登录会要求重新输一次，这正是「重置」想要的。
-            if (provider == "minimax" || provider == "qoder") {
+            // 这些 provider 的网页登录态（含 token / 记住登录）不只存在 Cookie 里，
+            // 还落在 localStorage / sessionStorage；CookieManager 清不掉，只能整体清 WebStorage。
+            val clearWeb = setOf(
+                "minimax", "qoder", "doubao", "zhipu", "qianfan",
+                "wpscomate", "wpslingxi", "mobook", "kuku", "loomy", "raccoon",
+                "monkeycode", "monkeycode_intl", "trustoken",
+            )
+            if (provider in clearWeb) {
                 try { android.webkit.WebStorage.getInstance().deleteAllData() } catch (_: Exception) {}
             }
             runOnUiThread {

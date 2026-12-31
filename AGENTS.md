@@ -232,6 +232,9 @@
 - [ ] `configFallback` fams、`/api/config` providers 表、保存/重置分支随清单覆盖；`famKeys` 含新家
 - [ ] `status()` 的 `providerRow(...)`：**以账号列表为准**（`acctCount` + `accounts[]`），
       不靠当天记录反推；没配置也要有 `issues` 提示
+- [ ] 前端 `app.js` 的 `LABELS` / `EMOJI` / `LOGIN_PROVIDERS` / `PC_LOGIN_HINT` / `GUIDE`、
+      `index.html` 记录页筛选 chip、`WebUiActivity.resetCreds()` 的域清单与
+      `WebStorage.deleteAllData()` 名单都要覆盖新家（重置凭据要能真正退出该站网页登录态）
 
 **D. 站内登录采集（`LoginWebActivity.kt`）**
 - [ ] `P_XX` 常量 + `isTrustedUrl` 最小域白名单 + `startFlow` + `xxFlow` + `xxCapture`

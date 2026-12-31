@@ -352,7 +352,8 @@ class LocalApi(private val ctx: Context) {
                     "doubao" -> put("doubao", JSONObject())
                     "zhipu" -> put("zhipu", JSONObject())
                     "qianfan" -> put("qianfan", JSONObject())
-                    else -> {}
+                    // 凭据型 provider 也补一个空对象，前端读 p[key][field] 时不至于 undefined
+                    else -> put(mode, JSONObject())
                 }
             })
         }
@@ -662,6 +663,22 @@ class LocalApi(private val ctx: Context) {
         else -> ""
     }
 
+    /** 写回设置页里那家的「主账号」凭据（与 [credMainOf] 一一对应）。 */
+    private fun applyCredMain(s: AppSettings, key: String, cred: String): AppSettings = when (key) {
+        "wpscomate" -> s.copy(wpsComateCookie = cred)
+        "wpslingxi" -> s.copy(wpsLingxiCookie = cred)
+        "mobook" -> s.copy(moBookToken = cred)
+        "autoclaw" -> s.copy(autoclawToken = cred)
+        "autoclaw_intl" -> s.copy(autoclawIntlToken = cred)
+        "loomy" -> s.copy(loomyToken = cred)
+        "kuku" -> s.copy(kukuCookie = cred)
+        "raccoon" -> s.copy(raccoonToken = cred)
+        "monkeycode" -> s.copy(monkeycodeCookie = cred)
+        "monkeycode_intl" -> s.copy(monkeycodeIntlCookie = cred)
+        "trustoken" -> s.copy(trustokenToken = cred)
+        else -> s
+    }
+
     /** 凭据的名称，只用于文案。 */
     private fun credKind(key: String): String = when (key) {
         "mobook", "autoclaw", "autoclaw_intl", "loomy", "raccoon", "trustoken" -> "token"
@@ -708,6 +725,7 @@ class LocalApi(private val ctx: Context) {
     private suspend fun credRunOnce(key: String, cred: String): CheckinResult = when (key) {
         "wpscomate" -> WpsComateCheckin.run(cred)
         "wpslingxi" -> WpsLingxiCheckin.run(cred)
+        "mobook" -> MoBookCheckin.run(cred)
         "autoclaw" -> AutoClawCheckin.run(cred, intl = false)
         "autoclaw_intl" -> AutoClawCheckin.run(cred, intl = true)
         "loomy" -> LoomyCheckin.run(cred)
@@ -716,7 +734,7 @@ class LocalApi(private val ctx: Context) {
         "monkeycode" -> MonkeyCodeCheckin.run(cred, intl = false)
         "monkeycode_intl" -> MonkeyCodeCheckin.run(cred, intl = true)
         "trustoken" -> TrustokenCheckin.run(cred)
-        else -> MoBookCheckin.run(cred)
+        else -> CheckinResult(key, "fail", "未实现的签到源：$key")
     }
 
     /** 只读探测：配置卡保存新凭据前的强制校验（与 [credHasSession] 同一口径）。 */
@@ -1603,48 +1621,12 @@ class LocalApi(private val ctx: Context) {
             })
         })
 
-        // 第一批补齐的三家（docs/SITE-MATRIX.md §4）：都是单账号纯 HTTP。
-        // WPS Comate / WPS 灵犀 用整串 Cookie，墨宝用 JWT（同时当 authorization 与 session_id）。
-        providers.put("wpscomate", JSONObject().apply {
-            put("enabled", true)
-            put("mode", "wpscomate")
-            put("wpscomate", JSONObject().apply {
-                put("cookie", mask(s.wpsComateCookie))
-                put("proxy", "")
-            })
-        })
-        providers.put("wpslingxi", JSONObject().apply {
-            put("enabled", true)
-            put("mode", "wpslingxi")
-            put("wpslingxi", JSONObject().apply {
-                put("cookie", mask(s.wpsLingxiCookie))
-                put("proxy", "")
-            })
-        })
-        providers.put("mobook", JSONObject().apply {
-            put("enabled", true)
-            put("mode", "mobook")
-            put("mobook", JSONObject().apply {
-                put("token", mask(s.moBookToken))
-                put("proxy", "")
-            })
-        })
-
-        // 第二批（2026-12-31）：AutoClaw 中/国际、Loomy、库库 AI、小浣熊、MonkeyCode 中/国际。
-        // 全是「一份凭据 = 一个账号」，凭据类型见 credKind()。
-        listOf(
-            "autoclaw" to "autoclaw",
-            "autoclaw_intl" to "autoclaw_intl",
-            "loomy" to "loomy",
-            "kuku" to "kuku",
-            "raccoon" to "raccoon",
-            "monkeycode" to "monkeycode",
-            "monkeycode_intl" to "monkeycode_intl",
-            "trustoken" to "trustoken",
-        ).forEach { (pk, mode) ->
+        // 凭据型供应商（WPS 两家、墨宝 + 第二批）：一份凭据一个字段。
+        // 统一遍历 CRED_PROVIDERS，字段名按 credKind 取 token / cookie，后续加人不用再补这里。
+        CRED_PROVIDERS.forEach { pk ->
             providers.put(pk, JSONObject().apply {
                 put("enabled", true)
-                put("mode", mode)
+                put("mode", pk)
                 put(pk, JSONObject().apply {
                     put(if (credKind(pk) == "token") "token" else "cookie", mask(credMainOf(pk, s)))
                     put("proxy", "")
@@ -1777,38 +1759,13 @@ class LocalApi(private val ctx: Context) {
                 ns = ns.copy(qfCookie = pick("cookie", ns.qfCookie))
             }
 
-            ps.optJSONObject("wpscomate")?.optJSONObject("wpscomate")?.let { o2 ->
-                ns = ns.copy(wpsComateCookie = pickCred(o2, "cookie", ns.wpsComateCookie))
-            }
-            ps.optJSONObject("wpslingxi")?.optJSONObject("wpslingxi")?.let { o2 ->
-                ns = ns.copy(wpsLingxiCookie = pickCred(o2, "cookie", ns.wpsLingxiCookie))
-            }
-            ps.optJSONObject("mobook")?.optJSONObject("mobook")?.let { o2 ->
-                ns = ns.copy(moBookToken = pickCred(o2, "token", ns.moBookToken))
-            }
-            ps.optJSONObject("autoclaw")?.optJSONObject("autoclaw")?.let { o2 ->
-                ns = ns.copy(autoclawToken = pickCred(o2, "token", ns.autoclawToken))
-            }
-            ps.optJSONObject("autoclaw_intl")?.optJSONObject("autoclaw_intl")?.let { o2 ->
-                ns = ns.copy(autoclawIntlToken = pickCred(o2, "token", ns.autoclawIntlToken))
-            }
-            ps.optJSONObject("loomy")?.optJSONObject("loomy")?.let { o2 ->
-                ns = ns.copy(loomyToken = pickCred(o2, "token", ns.loomyToken))
-            }
-            ps.optJSONObject("kuku")?.optJSONObject("kuku")?.let { o2 ->
-                ns = ns.copy(kukuCookie = pickCred(o2, "cookie", ns.kukuCookie))
-            }
-            ps.optJSONObject("raccoon")?.optJSONObject("raccoon")?.let { o2 ->
-                ns = ns.copy(raccoonToken = pickCred(o2, "token", ns.raccoonToken))
-            }
-            ps.optJSONObject("monkeycode")?.optJSONObject("monkeycode")?.let { o2 ->
-                ns = ns.copy(monkeycodeCookie = pickCred(o2, "cookie", ns.monkeycodeCookie))
-            }
-            ps.optJSONObject("monkeycode_intl")?.optJSONObject("monkeycode_intl")?.let { o2 ->
-                ns = ns.copy(monkeycodeIntlCookie = pickCred(o2, "cookie", ns.monkeycodeIntlCookie))
-            }
-            ps.optJSONObject("trustoken")?.optJSONObject("trustoken")?.let { o2 ->
-                ns = ns.copy(trustokenToken = pickCred(o2, "token", ns.trustokenToken))
+            // 凭据型供应商统一按 CRED_PROVIDERS 遍历；字段名与 config() 输出一致（token/cookie），
+            // 掩码（含 ***）视为未修改，保留旧值。
+            for (ck in CRED_PROVIDERS) {
+                val o2 = ps.optJSONObject(ck)?.optJSONObject(ck) ?: continue
+                val field = if (credKind(ck) == "token") "token" else "cookie"
+                val v = pickCred(o2, field, credMainOf(ck, ns))
+                ns = applyCredMain(ns, ck, v)
             }
         }
 

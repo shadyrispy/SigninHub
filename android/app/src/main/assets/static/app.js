@@ -83,9 +83,9 @@
     autoclaw: {
       mode: "AutoClaw 直连", field: "token", label: "access token（短信登录或桌面端）",
       ph: "手机验证码登录拿到的 access token，或桌面端登录后复制的 Bearer token",
-      hint: "桌面端复制 access token 填到下面（手机端采集不到）",
+      hint: "点「登录主账号」用手机号 + 验证码登录；也可从桌面端复制 access token 填到下面",
       ok: "签到卡直连 · 桌面端 2.6 连续签到 · 失效后需重新登录",
-      dead: "token 形态不对（太短或含空格）· 请重新从桌面端复制",
+      dead: "token 形态不对（太短或含空格）· 请重新登录或从桌面端复制",
     },
     autoclaw_intl: {
       mode: "AutoClaw 国际直连", field: "token", label: "access token（国际版）",
@@ -110,8 +110,8 @@
     },
     raccoon: {
       mode: "小浣熊直连", field: "token", label: "访问 token",
-      ph: "登录工作台后，F12 → Application → Local Storage → 找 eyJ… 整段复制",
-      hint: "点「登录小浣熊」在站内登录一次即可自动读取 token",
+      ph: "点「登录主账号」走小浣熊授权登录自动换取；或从请求头 authorization / 桌面 auth.json 复制访问 token",
+      hint: "点「登录小浣熊」完成授权登录即可自动换取访问 token",
       ok: "凭证直连 · 判据是积分账单里的当日发放 · 失效后需重新登录",
       dead: "token 形态不对（太短或含空格）· 请重新登录一次",
     },

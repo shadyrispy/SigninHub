@@ -19,6 +19,7 @@ import android.widget.TextView
 import android.widget.Toast
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
+import org.json.JSONObject
 
 /**
  * Trae Solo / Qoder CN / MiniMax Code / 华为码道 / WPS Comate / WPS 灵犀 / 墨宝 的多账号管理页。
@@ -628,12 +629,31 @@ class MultiAccountsActivity : Activity() {
                     // 留空表示「判断不了」，isReady 按可用处理，不冤枉用户。
                     if (a.contains("agencyID=")) HwVerified.set(this, a, true)
                 }
-                // 凭据型三家：一份凭据 = 一个账号，id 由凭据内容哈希而来（同凭据永不新增）
-                in CRED_KEYS -> CredAccountStore.of(provider)?.upsert(this, CredAccount(
-                    id = AccountIds.stable(a),
-                    cred = a,
-                    alias = alias,
-                ))
+                // 凭据型：一份凭据 = 一个账号，id 由凭据内容哈希而来（同凭据永不新增）。
+                // 手动粘贴也必须过 hasSession + 只读 probe（强制），防止把别家的长串存进来。
+                in CRED_KEYS -> {
+                    val cred = a.trim()
+                    statusBar.text = "正在校验 ${credLabelOf(provider)} 凭据…"
+                    Thread {
+                        val err = try { runBlocking { verifyCredForManual(provider, cred) } }
+                        catch (e: Exception) { "校验失败：${e.message ?: e.javaClass.simpleName}（未添加）" }
+                        runOnUiThread {
+                            if (destroyed || isFinishing || isDestroyed) return@runOnUiThread
+                            statusBar.text = ""
+                            if (err != null) {
+                                toast(err)
+                            } else {
+                                CredAccountStore.of(provider)?.upsert(this@MultiAccountsActivity, CredAccount(
+                                    id = AccountIds.stable(cred),
+                                    cred = cred,
+                                    alias = alias,
+                                ))
+                                refreshList()
+                                toast("已添加${credLabelOf(provider)}账号")
+                            }
+                        }
+                    }.also { it.isDaemon = true }.start()
+                }
                 else -> MmAccountStore.upsert(this, MmAccount(
                     id = AccountIds.stable(a, if (b.matches(Regex("\\d+"))) b else ""),
                     token = a, userId = if (b.matches(Regex("\\d+"))) b else "",
@@ -694,6 +714,49 @@ class MultiAccountsActivity : Activity() {
      * 三家的凭据模型相同（一份凭据 = 一个账号、无续期、无附加字段），所以都走
      * [CredAccountStore]；「哪个库」由 [provider] 决定，找不到返回 null。
      */
+    /** 手动添加时的服务中文名（只用于提示）。 */
+    private fun credLabelOf(key: String): String = when (key) {
+        P_WC -> "WPS Comate"; P_LX -> "WPS 灵犀"; P_MB -> "墨宝"
+        P_AC -> "AutoClaw"; P_AC_AI -> "AutoClaw 国际版"
+        P_LOOMY -> "Loomy"; P_KUKU -> "库库 AI"; P_RC -> "小浣熊"
+        P_MK -> "MonkeyCode"; P_MK_AI -> "MonkeyCode 国际版"
+        P_TRUST -> "Trustoken 灵石"
+        else -> key
+    }
+
+    /** 手动添加凭据型账号的强制校验：hasSession + 只读 probe；返回错误文案或 null（通过）。 */
+    private suspend fun verifyCredForManual(key: String, cred: String): String? {
+        val shapeOk = when (key) {
+            P_WC -> WpsComateCheckin.hasSession(cred)
+            P_LX -> WpsLingxiCheckin.hasSession(cred)
+            P_MB -> MoBookCheckin.hasSession(cred)
+            P_AC, P_AC_AI -> AutoClawCheckin.hasSession(cred)
+            P_LOOMY -> LoomyCheckin.hasSession(cred)
+            P_KUKU -> KukuCheckin.hasSession(cred)
+            P_RC -> RaccoonCheckin.hasSession(cred)
+            P_MK, P_MK_AI -> MonkeyCodeCheckin.hasSession(cred)
+            P_TRUST -> TrustokenCheckin.hasSession(cred)
+            else -> false
+        }
+        if (!shapeOk) return "这份${credKindOf(key)}形态不对（不是 ${credLabelOf(key)} 的有效登录态），未添加"
+        val pr = when (key) {
+            P_WC -> WpsComateCheckin.probe(cred)
+            P_LX -> WpsLingxiCheckin.probe(cred)
+            P_MB -> MoBookCheckin.probe(cred)
+            P_AC -> AutoClawCheckin.probe(cred, intl = false)
+            P_AC_AI -> AutoClawCheckin.probe(cred, intl = true)
+            P_LOOMY -> LoomyCheckin.probe(cred)
+            P_KUKU -> KukuCheckin.probe(cred)
+            P_RC -> RaccoonCheckin.probe(cred)
+            P_MK -> MonkeyCodeCheckin.probe(cred, intl = false)
+            P_MK_AI -> MonkeyCodeCheckin.probe(cred, intl = true)
+            P_TRUST -> TrustokenCheckin.probe(cred)
+            else -> JSONObject().put("ok", false).put("message", "未知服务")
+        }
+        return if (pr.optBoolean("ok", false)) null
+        else "${credLabelOf(key)} 凭据校验未通过：${pr.optString("message", "服务端不认这份凭据")}（未添加）"
+    }
+
     /** 凭据种类，只用于列表副标题（与 LocalApi.credKind 同口径）。 */
     private fun credKindOf(key: String): String = when (key) {
         P_MB, P_AC, P_AC_AI, P_LOOMY, P_RC, P_TRUST -> "token"

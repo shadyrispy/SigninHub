@@ -160,6 +160,13 @@ class LoginWebActivity : Activity() {
          */
         const val P_MB = "mobook"
 
+        /** 本页可接受的全部 provider（防止未知/缺失 EXTRA_PROVIDER 静默落到 WorkBuddy）。 */
+        val KNOWN_PROVIDERS = listOf(
+            P_WB, P_WB_AI, P_TRAE, P_MM, P_QD, P_HW, P_DB, P_ZP, P_QF,
+            P_WC, P_LX, P_MB,
+            P_AC, P_AC_AI, P_LOOMY, P_KUKU, P_RC, P_MK, P_MK_AI, P_TRUST,
+        )
+
         // 顶栏胶囊按钮配色（与 SignDialog / 主界面同一套）：
         //   BRAND→BRAND2 渐变是主操作，「确认」用它；
         //   其余按钮用 BTN_BG 半透明底 + BTN_LINE 细描边。
@@ -325,7 +332,13 @@ class LoginWebActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        provider = intent.getStringExtra(EXTRA_PROVIDER) ?: P_WB
+        val rawProvider = intent.getStringExtra(EXTRA_PROVIDER).orEmpty()
+        if (rawProvider !in KNOWN_PROVIDERS) {
+            Toast.makeText(this, "未知服务：${rawProvider.ifBlank { "未提供 provider" }}", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        provider = rawProvider
         toList = intent.getBooleanExtra(EXTRA_TO_LIST, false)
 
         val bg = Color.parseColor("#0F1115")
@@ -717,9 +730,11 @@ class LoginWebActivity : Activity() {
             acFlow()
         } else if (provider == P_TRUST) {
             trustFlow()
-        } else {
+        } else if (provider == P_WB || provider == P_WB_AI) {
             // P_WB 与 P_WB_AI 共用一条流程，区域由 [wbVariant] 决定
             wbOauthFlow()
+        } else {
+            status.text = "未知服务：$provider，请关闭后重新选择供应商"
         }
     }
 
@@ -1110,18 +1125,12 @@ class LoginWebActivity : Activity() {
             if (!auto) status.text = "当前页面不在 WPS 域内，请先打开 comate.wps.cn"
             return
         }
-        val ck = try { CookieManager.getInstance().getCookie("https://comate.wps.cn") } catch (e: Exception) { null }
-        if (ck.isNullOrBlank() || !WpsComateCheckin.hasSession(ck)) {
+        val ck = try { CookieManager.getInstance().getCookie("https://comate.wps.cn") } catch (e: Exception) { null } ?: ""
+        if (ck.isBlank() || !WpsComateCheckin.hasSession(ck)) {
             if (!auto) status.text = "Cookie 里没有 wps_sid：还没登录，请在下方完成登录后再点「确认」"
             return
         }
-        if (toList) { persistCredToList(P_WC, ck, "WPS Comate"); return }
-        if (!saveBlocking { cur -> cur.copy(wpsComateCookie = ck) }) {
-            status.text = "保存失败：本机存储不可写"
-            return
-        }
-        saved = true
-        status.text = "已采集 WPS Comate Cookie（${ck.length} 字符），可点右上角关闭"
+        commitVerifiedCred(P_WC, listOf(ck), "WPS Comate", auto, "Cookie 里没有 wps_sid")
     }
 
     private fun lxCapture(auto: Boolean) {
@@ -1130,18 +1139,12 @@ class LoginWebActivity : Activity() {
             if (!auto) status.text = "当前页面不在 WPS 域内，请先打开 lingxi.wps.cn"
             return
         }
-        val ck = try { CookieManager.getInstance().getCookie("https://lingxi.wps.cn") } catch (e: Exception) { null }
-        if (ck.isNullOrBlank() || !WpsLingxiCheckin.hasSession(ck)) {
+        val ck = try { CookieManager.getInstance().getCookie("https://lingxi.wps.cn") } catch (e: Exception) { null } ?: ""
+        if (ck.isBlank() || !WpsLingxiCheckin.hasSession(ck)) {
             if (!auto) status.text = "Cookie 里没有 wps_sid：还没登录，请在下方完成登录后再点「确认」"
             return
         }
-        if (toList) { persistCredToList(P_LX, ck, "WPS 灵犀"); return }
-        if (!saveBlocking { cur -> cur.copy(wpsLingxiCookie = ck) }) {
-            status.text = "保存失败：本机存储不可写"
-            return
-        }
-        saved = true
-        status.text = "已采集 WPS 灵犀 Cookie（${ck.length} 字符），可点右上角关闭"
+        commitVerifiedCred(P_LX, listOf(ck), "WPS 灵犀", auto, "Cookie 里没有 wps_sid")
     }
 
     // ── 墨宝：站内登录 + JWT 采集 ────────────────────────────────────
@@ -1166,28 +1169,8 @@ class LoginWebActivity : Activity() {
             if (!auto) status.text = "当前页面不在墨宝域内，请先打开 mobook.me"
             return
         }
-        val js = "(function(){try{" +
-            "var areas=[window.localStorage,window.sessionStorage];" +
-            "for(var i=0;i<areas.length;i++){var st=areas[i];if(!st)continue;" +
-            "for(var j=0;j<st.length;j++){var k=st.key(j);var v=st.getItem(k)||'';" +
-            "var m=v.match(/eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+/);" +
-            "if(m)return m[0];}}return '';}catch(e){return '';}})()"
-        web.evaluateJavascript(js) { raw ->
-            var tk = (raw ?: "").trim()
-            if (tk.length >= 2 && tk.startsWith("\"") && tk.endsWith("\"")) {
-                tk = tk.substring(1, tk.length - 1)
-            }
-            if (tk.isBlank() || !MoBookCheckin.hasSession(tk)) {
-                status.text = "页面里没读到可用的 token：请确认已登录 mobook.me 后再点「确认」"
-                return@evaluateJavascript
-            }
-            if (toList) { persistCredToList(P_MB, tk, "墨宝"); return@evaluateJavascript }
-            if (!saveBlocking { cur -> cur.copy(moBookToken = tk) }) {
-                status.text = "保存失败：本机存储不可写"
-                return@evaluateJavascript
-            }
-            saved = true
-            status.text = "已读取墨宝 token（${tk.length} 字符），可点右上角关闭"
+        storageTokenCandidates { cands ->
+            commitVerifiedCred(P_MB, cands, "墨宝", auto, "页面里没读到可用的 token：请确认已登录 mobook.me 后再点「确认」")
         }
     }
 
@@ -1221,19 +1204,137 @@ class LoginWebActivity : Activity() {
         return true
     }
 
-    /** 从页面存储里取第一个 JWT（Loomy 与小浣熊都把 token 存在 localStorage）。 */
-    private fun jwtFromStorage(onFound: (String) -> Unit) {
+    /** 解 evaluateJavascript 返回值的引号包裹。 */
+    private fun unquoteJs(raw: String): String {
+        var t = raw.trim()
+        if (t.length >= 2 && t.startsWith("\"") && t.endsWith("\"")) t = t.substring(1, t.length - 1)
+        return t
+    }
+
+    /**
+     * 从页面存储里取 token 候选（按 key 过滤 + 按候选返回），**不直接落库**。
+     *
+     * 旧实现 `jwtFromStorage` 盲取第一个 JWT，曾把页面里任意长串当成当前 provider 的凭据。
+     * 现在只产出受限候选，后续必须过 [commitVerifiedCred] 的 hasSession + 只读 probe 才落库。
+     */
+    private fun storageTokenCandidates(onFound: (List<String>) -> Unit) {
         val js = "(function(){try{" +
             "var areas=[window.localStorage,window.sessionStorage];" +
+            "var out=[];" +
             "for(var i=0;i<areas.length;i++){var st=areas[i];if(!st)continue;" +
-            "for(var j=0;j<st.length;j++){var k=st.key(j);var v=st.getItem(k)||'';" +
-            "var m=v.match(/eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+/);" +
-            "if(m)return m[0];}}return '';}catch(e){return '';}})()"
+            "for(var j=0;j<st.length;j++){var k=st.key(j)||'';var v=st.getItem(k)||'';" +
+            "if(/csrf|xsrf|uuid|device|trace|theme|lang|locale|cache|log|flag/i.test(k))continue;" +
+            "var m=v.match(/eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+/) || v.match(/sk-[A-Za-z0-9_-]{16,}/);" +
+            "if(!m)continue;var c=m[0];if(out.indexOf(c)<0)out.push(c);}}" +
+            "out.sort(function(a,b){return b.length-a.length;});" +
+            "return out.slice(0,8).join('\\n');}catch(e){return '';}})()"
         web.evaluateJavascript(js) { raw ->
-            var tk = (raw ?: "").trim()
-            if (tk.length >= 2 && tk.startsWith("\"") && tk.endsWith("\"")) tk = tk.substring(1, tk.length - 1)
-            onFound(tk)
+            val cands = unquoteJs(raw ?: "").split('\n').map { it.trim() }
+                .filter { it.length >= 20 && !it.contains(' ') && !it.contains('"') }
+                .distinct()
+            onFound(cands)
         }
+    }
+
+    /** 该 provider 的结构判据（与 LocalApi.credHasSession 同一口径）。 */
+    private fun credHasSessionLocal(providerKey: String, cred: String): Boolean = when (providerKey) {
+        P_WC -> WpsComateCheckin.hasSession(cred)
+        P_LX -> WpsLingxiCheckin.hasSession(cred)
+        P_MB -> MoBookCheckin.hasSession(cred)
+        P_AC, P_AC_AI -> AutoClawCheckin.hasSession(cred)
+        P_LOOMY -> LoomyCheckin.hasSession(cred)
+        P_KUKU -> KukuCheckin.hasSession(cred)
+        P_RC -> RaccoonCheckin.hasSession(cred)
+        P_MK, P_MK_AI -> MonkeyCodeCheckin.hasSession(cred)
+        P_TRUST -> TrustokenCheckin.hasSession(cred)
+        else -> false
+    }
+
+    /** 只读探测：服务端确认这份凭据属于该 provider 才允许落库（强制）。 */
+    private suspend fun probeCred(providerKey: String, cred: String): JSONObject = when (providerKey) {
+        P_WC -> WpsComateCheckin.probe(cred)
+        P_LX -> WpsLingxiCheckin.probe(cred)
+        P_MB -> MoBookCheckin.probe(cred)
+        P_AC -> AutoClawCheckin.probe(cred, intl = false)
+        P_AC_AI -> AutoClawCheckin.probe(cred, intl = true)
+        P_LOOMY -> LoomyCheckin.probe(cred)
+        P_KUKU -> KukuCheckin.probe(cred)
+        P_RC -> RaccoonCheckin.probe(cred)
+        P_MK -> MonkeyCodeCheckin.probe(cred, intl = false)
+        P_MK_AI -> MonkeyCodeCheckin.probe(cred, intl = true)
+        P_TRUST -> TrustokenCheckin.probe(cred)
+        else -> JSONObject().put("ok", false).put("message", "未知服务：$providerKey")
+    }
+
+    /** 主账号落库：按 provider 写各自 Settings 字段，绝不复用别家字段。 */
+    private fun applyMainCred(cur: AppSettings, providerKey: String, cred: String): AppSettings = when (providerKey) {
+        P_WC -> cur.copy(wpsComateCookie = cred)
+        P_LX -> cur.copy(wpsLingxiCookie = cred)
+        P_MB -> cur.copy(moBookToken = cred)
+        P_AC -> cur.copy(autoclawToken = cred)
+        P_AC_AI -> cur.copy(autoclawIntlToken = cred)
+        P_LOOMY -> cur.copy(loomyToken = cred)
+        P_KUKU -> cur.copy(kukuCookie = cred)
+        P_RC -> cur.copy(raccoonToken = cred)
+        P_MK -> cur.copy(monkeycodeCookie = cred)
+        P_MK_AI -> cur.copy(monkeycodeIntlCookie = cred)
+        P_TRUST -> cur.copy(trustokenToken = cred)
+        else -> cur
+    }
+
+    /** 单一凭据落库（toList 决定主账号还是账号库），成功置 saved 并给出带 provider 名的回执。 */
+    private fun persistSingleCred(providerKey: String, cred: String, label: String): Boolean {
+        if (saved || providerKey !in KNOWN_PROVIDERS) return false
+        if (toList) {
+            persistCredToList(providerKey, cred, label)
+            return true
+        }
+        if (!saveBlocking { cur -> applyMainCred(cur, providerKey, cred) }) {
+            status.text = "$label 保存失败：本机存储不可写"
+            return false
+        }
+        saved = true
+        status.text = "已采集 $label 凭据（${cred.length} 字符），可点右上角关闭"
+        return true
+    }
+
+    /**
+     * 校验候选并落库：逐个过 hasSession + 只读 probe，第一个服务端确认属于该 provider 的才保存。
+     * [auto]=true 时不打扰用户；失败给出具体原因，绝不写「猜」的凭据。
+     */
+    private fun commitVerifiedCred(
+        providerKey: String, candidates: List<String>, label: String, auto: Boolean,
+        noCandidateHint: String,
+    ) {
+        if (saved || providerKey !in KNOWN_PROVIDERS) return
+        val usable = candidates.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (usable.isEmpty()) {
+            if (!auto) status.text = noCandidateHint
+            return
+        }
+        status.text = "正在校验 $label 凭据…"
+        Thread {
+            var accepted: String? = null
+            var lastFail = ""
+            for (c in usable) {
+                if (!credHasSessionLocal(providerKey, c)) {
+                    lastFail = "$label 凭据形态不对"
+                    continue
+                }
+                val pr = try { runBlocking { probeCred(providerKey, c) } } catch (e: Exception) {
+                    JSONObject().put("ok", false).put("message", "探测失败：${e.message}")
+                }
+                if (pr.optBoolean("ok", false)) { accepted = c; break }
+                lastFail = pr.optString("message", "服务端不认这份凭据")
+            }
+            ui {
+                if (accepted == null) {
+                    status.text = "$label 凭据校验未通过：${lastFail.ifBlank { noCandidateHint }}"
+                    return@ui
+                }
+                persistSingleCred(providerKey, accepted, label)
+            }
+        }.also { it.isDaemon = true }.start()
     }
 
     // ── 库库 AI（百度文库 GenFlowPro）────────────────────────────────
@@ -1259,13 +1360,7 @@ class LoginWebActivity : Activity() {
             if (!auto) status.text = "Cookie 里没有 BDUSS：还没登录，请在下方完成登录后再点「确认」"
             return
         }
-        if (toList) { persistCredToList(P_KUKU, ck, "库库 AI"); return }
-        if (!saveBlocking { cur -> cur.copy(kukuCookie = ck) }) {
-            status.text = "保存失败：本机存储不可写"
-            return
-        }
-        saved = true
-        status.text = "已采集库库 AI Cookie（${ck.length} 字符），可点右上角关闭"
+        commitVerifiedCred(P_KUKU, listOf(ck), "库库 AI", auto, "Cookie 里没有 BDUSS")
     }
 
     // ── MonkeyCode 国内 / 国际 ───────────────────────────────────────
@@ -1287,16 +1382,7 @@ class LoginWebActivity : Activity() {
             return
         }
         val label = if (provider == P_MK_AI) "MonkeyCode 国际版" else "MonkeyCode"
-        if (toList) { persistCredToList(provider, ck, label); return }
-        val ok = saveBlocking { cur ->
-            if (provider == P_MK_AI) cur.copy(monkeycodeIntlCookie = ck) else cur.copy(monkeycodeCookie = ck)
-        }
-        if (!ok) {
-            status.text = "保存失败：本机存储不可写"
-            return
-        }
-        saved = true
-        status.text = "已采集 $label Cookie（${ck.length} 字符），可点右上角关闭"
+        commitVerifiedCred(provider, listOf(ck), label, auto, "Cookie 里没有会话")
     }
 
     // ── Loomy（讯飞）────────────────────────────────────────────────
@@ -1310,19 +1396,8 @@ class LoginWebActivity : Activity() {
 
     private fun loomyCapture(auto: Boolean) {
         if (!trustOk("当前页面不在讯飞域内，请先打开 loomy.xunfei.cn", auto)) return
-        jwtFromStorage { tk ->
-            if (tk.isBlank() || !LoomyCheckin.hasSession(tk)) {
-                if (!auto) status.text = "没在页面存储里找到 token：请确认已登录，或点「粘贴」手动填"
-                return@jwtFromStorage
-            }
-            if (saved) return@jwtFromStorage
-            if (toList) { persistCredToList(P_LOOMY, tk, "Loomy"); return@jwtFromStorage }
-            if (!saveBlocking { cur -> cur.copy(loomyToken = tk) }) {
-                status.text = "保存失败：本机存储不可写"
-                return@jwtFromStorage
-            }
-            saved = true
-            status.text = "已采集 Loomy token（${tk.length} 字符），可点右上角关闭"
+        storageTokenCandidates { cands ->
+            commitVerifiedCred(P_LOOMY, cands, "Loomy", auto, "没在页面存储里找到 token：请确认已登录，或点「粘贴」手动填")
         }
     }
 
@@ -1335,19 +1410,8 @@ class LoginWebActivity : Activity() {
 
     private fun rcCapture(auto: Boolean) {
         if (!trustOk("当前页面不在小浣熊域内，请先打开工作台首页", auto)) return
-        jwtFromStorage { tk ->
-            if (tk.isBlank() || !RaccoonCheckin.hasSession(tk)) {
-                if (!auto) status.text = "没在页面存储里找到访问令牌：请确认已登录，或点「粘贴」手动填"
-                return@jwtFromStorage
-            }
-            if (saved) return@jwtFromStorage
-            if (toList) { persistCredToList(P_RC, tk, "小浣熊"); return@jwtFromStorage }
-            if (!saveBlocking { cur -> cur.copy(raccoonToken = tk) }) {
-                status.text = "保存失败：本机存储不可写"
-                return@jwtFromStorage
-            }
-            saved = true
-            status.text = "已采集小浣熊 token（${tk.length} 字符），可点右上角关闭"
+        storageTokenCandidates { cands ->
+            commitVerifiedCred(P_RC, cands, "小浣熊", auto, "没在页面存储里找到访问令牌：请确认已登录，或点「粘贴」手动填")
         }
     }
 
@@ -1388,14 +1452,11 @@ class LoginWebActivity : Activity() {
                 if (!auto) status.text = "页面里还没出现 sk- 令牌：点「新建令牌」生成一个，或复制后粘贴到配置卡"
                 return@evaluateJavascript
             }
-            val cred = if (uid.isBlank()) key else "$key|$uid"
-            if (toList) { persistCredToList(P_TRUST, cred, "Trustoken 灵石"); return@evaluateJavascript }
-            if (!saveBlocking { cur -> cur.copy(trustokenToken = cred) }) {
-                status.text = "保存失败：本机存储不可写"
-                return@evaluateJavascript
+            val cands = s.split('#').drop(1).filter { it.isNotBlank() }.map { k ->
+                if (uid.isBlank()) k else "$k|$uid"
             }
-            saved = true
-            status.text = "已采集 Trustoken 令牌（${key.length} 字符），可点右上角关闭"
+            commitVerifiedCred(P_TRUST, cands, "Trustoken 灵石", auto,
+                "页面里还没出现 sk- 令牌：点「新建令牌」生成一个，或复制后粘贴到配置卡")
         }
     }
 
@@ -2156,20 +2217,11 @@ class LoginWebActivity : Activity() {
     }
 
     private fun injectExtract() {
+        // 身份闭环（AGENTS.md §2-0）：只有 WB / Trae / MiniMax 允许注入网页 dump 脚本。
+        // 其余 provider 一律走自己的 <provider>Capture()，禁止任何通用脚本兜底 ——
+        // 旧的 WB dump 兜底分支曾导致登录小浣熊时把页面里的长串写进 WorkBuddy 主账号。
+        if (provider != P_WB && provider != P_WB_AI && provider != P_TRAE && provider != P_MM) return
         // WB 走 OAuth 时不要用网页 dump 覆盖状态栏文案（OAuth 轮询才是主链路）
-        // Qoder 走 device flow：token 由原生轮询 deviceToken/poll 拿，网页里没有可 dump 的东西
-        if (provider == P_QD) return
-        // 华为靠原生 CookieManager 采集，网页里没有可 dump 的凭据
-        if (provider == P_HW) return
-        // 豆包同理：整串 Cookie 由原生 CookieManager 采集
-        if (provider == P_DB) return
-        // 智谱 / 百度：整串 Cookie 由原生 CookieManager 采集，网页里没有可 dump 的凭据
-        if (provider == P_ZP) return
-        if (provider == P_QF) return
-        // WPS 两家靠原生 CookieManager，墨宝靠下面的 JWT 扫描，都不走网页 dump
-        if (provider == P_WC) return
-        if (provider == P_LX) return
-        if (provider == P_MB) return
         if (provider != P_TRAE && provider != P_MM && !wbState.isNullOrBlank()) return
         // MiniMax 只在业务页扫：`onPageFinished` 会在授权页（account.minimax.cn）
         // 也触发一次，那一页的 localStorage 全是登录中间态，扫了就是误判（用户 m13107）。
@@ -2178,7 +2230,8 @@ class LoginWebActivity : Activity() {
             when (provider) {
                 P_TRAE -> traeJs()
                 P_MM -> mmJs()
-                else -> wbDumpJs()
+                P_WB, P_WB_AI -> wbDumpJs()
+                else -> ""
             },
             null
         )
@@ -2338,7 +2391,11 @@ class LoginWebActivity : Activity() {
             }.also { it.isDaemon = true }.start()
             return
         }
-        injectExtract()
+        if (provider == P_WB || provider == P_WB_AI) {
+            injectExtract()
+            status.text = "已尝试读取 WorkBuddy 凭据；若没反应点「粘贴」手动保存"
+            return
+        }
         if (provider == P_TRAE) {
             // 点「完成」= 立刻主动去 CookieStore 抓一次 session（HttpOnly 只能这样拿）
             val sess = readTraeSessionFromCookies()
@@ -2380,7 +2437,7 @@ class LoginWebActivity : Activity() {
             }.also { it.isDaemon = true }.start()
             return
         }
-        status.text = "已尝试读取；若没反应点「粘贴」手动保存"
+        status.text = "请在上方完成登录后再点「确认」，或点「粘贴」手动保存"
     }
 
     // ---------- 结果处理 ----------
@@ -2392,6 +2449,7 @@ class LoginWebActivity : Activity() {
      *               否则会出现「点登录立刻返回，提示拿到 token 但没有 session」。
      */
     private fun handleToken(json: String, manual: Boolean) {
+        if (provider != P_TRAE) return
         if (saved) return
         try {
             val o = JSONObject(json)
@@ -2634,6 +2692,7 @@ class LoginWebActivity : Activity() {
     }
 
     private fun handleDump(json: String) {
+        if (provider != P_WB && provider != P_WB_AI) return
         if (saved) return
         try {
             val o = JSONObject(json)
@@ -2674,6 +2733,7 @@ class LoginWebActivity : Activity() {
      * 所以这里只要有 token 就存，userId/deviceId 能抓到就顺带补上，抓不到也不影响签到。
      */
     private fun handleMmToken(json: String) {
+        if (provider != P_MM) return
         if (saved) return
         try {
             val o = JSONObject(json)
@@ -2863,7 +2923,9 @@ class LoginWebActivity : Activity() {
         return ""
     }
 
-    private fun saveWb(at: String, rt: String?, uid: String?, domain: String?, ent: String? = null) {        saveAsync { s -> s.copy(
+    private fun saveWb(at: String, rt: String?, uid: String?, domain: String?, ent: String? = null) {
+        if (provider != P_WB && provider != P_WB_AI) return
+        saveAsync { s -> s.copy(
             wbToken = at,
             wbRefreshToken = if (!rt.isNullOrBlank()) rt else s.wbRefreshToken,
             wbUid = if (!uid.isNullOrBlank()) uid else s.wbUid,
@@ -2874,6 +2936,7 @@ class LoginWebActivity : Activity() {
 
     /** 同步保存（OAuth 命中后调用；写完才关页面，避免 DataStore 还没落盘界面就没了） */
     private fun saveWbBlocking(at: String, rt: String?, uid: String?, domain: String?, ent: String?) {
+        if (provider != P_WB && provider != P_WB_AI) return
         try {
             runBlocking {
                 val cur = SettingsStore.flow(this@LoginWebActivity).first()
@@ -2952,8 +3015,30 @@ class LoginWebActivity : Activity() {
     }
 
     // ---------- 兜底：手动粘贴 ----------
+    /**
+     * 单字段凭据型 provider 的粘贴提示（与 [applyMainCred] / [probeCred] 一一对应）。
+     * 身份闭环（AGENTS.md §2-0）：粘贴只按当前 provider 落库，绝不复用 WorkBuddy 分支。
+     */
+    private val CRED_PASTE_UI = mapOf(
+        P_WC to ("WPS Comate" to "整串 Cookie（必须含 wps_sid）；F12 → Application → Cookies → https://comate.wps.cn 整行复制"),
+        P_LX to ("WPS 灵犀" to "整串 Cookie（必须含 wps_sid）；F12 → Application → Cookies → https://lingxi.wps.cn 整行复制"),
+        P_MB to ("墨宝" to "JWT（eyJ 开头三段）；F12 → Application → Local Storage 里找 eyJ 开头的值整条复制"),
+        P_AC to ("AutoClaw" to "桌面客户端登录后复制的 access token（AutoClaw 没有网页端）"),
+        P_AC_AI to ("AutoClaw 国际版" to "autoglm.ai 那套账号的桌面端 access token，与国内版不通用"),
+        P_LOOMY to ("Loomy" to "工作区 session token；登录 loomy.xunfei.cn 后从 Local Storage 复制"),
+        P_KUKU to ("库库 AI" to "整串 Cookie（必须含 BDUSS，建议带 PTOKEN）；F12 → Application → Cookies 整行复制"),
+        P_RC to ("小浣熊" to "访问 token（Bearer 后面那一串）；从工作台请求头 authorization 或 Local Storage 复制"),
+        P_MK to ("MonkeyCode" to "整站 Cookie（含 monkeycode_ai_session）；也可以只粘 session 值"),
+        P_MK_AI to ("MonkeyCode 国际版" to "monkeycode-ai.net 的整站 Cookie（含 monkeycode_ai_session）"),
+        P_TRUST to ("Trustoken 灵石" to "www.trustoken.cn「令牌」页新建/复制的 sk- 令牌，也可写成 令牌 + 竖线 + 用户ID"),
+    )
+
     private fun pasteFallback() {
+        val credUi = CRED_PASTE_UI[provider]
         val tip = when (provider) {
+            P_WB, P_WB_AI ->
+                "粘贴 WorkBuddy 网页登录后的 accessToken（F12 → Application → Local Storage 里找 accessToken）；" +
+                    "第二栏可填 refreshToken 便于自动续期。"
             P_TRAE ->
                 "粘贴 trae.cn 的 X-Cloudide-Session（推荐，约 14 天，能自动续期）；" +
                     "也可以只粘 Cloud-IDE-Token，但它约 8 小时就过期。" +
@@ -2986,10 +3071,11 @@ class LoginWebActivity : Activity() {
                     "抓法：浏览器登录 console.bce.baidu.com → F12 → Application → Cookies → " +
                     "https://console.bce.baidu.com → 全选复制成 name=value; name=value 形式。" +
                     "其中 bce-user-info 会同时作为 csrftoken 请求头发出去，缺它领取会被拒。"
-            else ->
-                "粘贴 accessToken（WB 网页登录后 F12 里找 accessToken；第二栏可填 refreshToken 便于自动续期）"
+            else -> "粘贴 ${credUi?.first ?: provider} 的凭据：${credUi?.second.orEmpty()}" +
+                if (toList) "（将添加到该服务的多账号列表）" else "（将保存到该服务的主账号）"
         }
         val h1 = when (provider) {
+            P_WB, P_WB_AI -> "WorkBuddy 的 accessToken"
             P_TRAE -> "X-Cloudide-Session（或 Cloud-IDE-Token）"
             P_MM -> "localStorage['_token'] 的值（无前缀）"
             P_QD -> "drt- 开头的 refreshToken（推荐）"
@@ -2997,17 +3083,15 @@ class LoginWebActivity : Activity() {
             P_DB -> "整串 Cookie（含 sessionid）"
             P_ZP -> "整串 Cookie（含 chatglm_token）"
             P_QF -> "整串 Cookie（含 BDUSS）"
-            else -> "accessToken"
+            else -> credUi?.first?.let { "$it 的凭据" } ?: "凭据"
         }
+        val twoFields = provider == P_WB || provider == P_WB_AI || provider == P_TRAE ||
+            provider == P_MM || provider == P_QD || provider == P_HW
         val h2 = if (provider == P_QD) "dt- 开头的 accessToken（可选，不填也行）"
                  else if (provider == P_HW) "codearts.huaweicloud.com 的 Cookie（可选，只读积分）"
                  else "refreshToken（可选）"
         val fields = mutableListOf(SignDialog.Field(h1, lastCandidate, multiline = true))
-        // 豆包 / 智谱 / 百度都只有一栏（整串 Cookie），第二栏无意义
-        if (provider != P_TRAE && provider != P_MM && provider != P_DB &&
-            provider != P_ZP && provider != P_QF) {
-            fields.add(SignDialog.Field(h2, multiline = true))
-        }
+        if (twoFields) fields.add(SignDialog.Field(h2, multiline = true))
 
         SignDialog.input(
             this,
@@ -3017,78 +3101,78 @@ class LoginWebActivity : Activity() {
             fields = fields,
             validate = { v -> if (v[0].length < 10) "凭据太短，至少 10 个字符" else null },
         ) { v ->
-            val tok = v[0]
-            val second = if (v.size > 1) v[1] else ""
-            if (provider == P_TRAE) {
-                // 粘贴的可能是 session 也可能是 JWT：JWT 有三段、以 eyJ 开头
-                val isJwt = tok.startsWith("eyJ") && tok.count { it == '.' } == 2
-                handleToken(
-                    JSONObject().put("provider", "trae")
-                        .put("token", if (isJwt) tok else "")
-                        .put("session", if (isJwt) "" else tok)
-                        .toString(),
-                    manual = true
-                )
-            } else if (provider == P_MM) {
-                persistMm(tok, manual = true)
-            } else if (provider == P_QD) {
-                // Qoder 两栏都收：第一栏优先当 refreshToken（drt-），
-                // 如果第一栏是 dt- 就当 token，第二栏再补 refreshToken。
-                when {
+            val tok = v[0].trim()
+            val second = if (v.size > 1) v[1].trim() else ""
+            when (provider) {
+                P_WB, P_WB_AI -> {
+                    saveWb(tok, second.ifBlank { null }, null, null)
+                    Toast.makeText(this, "已保存 WorkBuddy 凭据", Toast.LENGTH_LONG).show()
+                    saved = true; finish()
+                }
+                P_TRAE -> {
+                    // 粘贴的可能是 session 也可能是 JWT：JWT 有三段、以 eyJ 开头
+                    val isJwt = tok.startsWith("eyJ") && tok.count { it == '.' } == 2
+                    handleToken(
+                        JSONObject().put("provider", "trae")
+                            .put("token", if (isJwt) tok else "")
+                            .put("session", if (isJwt) "" else tok)
+                            .toString(),
+                        manual = true
+                    )
+                }
+                P_MM -> persistMm(tok, manual = true)
+                P_QD -> when {
                     tok.startsWith("drt-") -> persistQoder("", tok)
                     tok.startsWith("dt-") -> persistQoder(tok, second)
                     second.startsWith("drt-") -> persistQoder(tok, second)
                     else -> persistQoder(tok, second)
                 }
-            } else if (provider == P_HW) {
-                // 手动粘贴也走 probe 校验（BUGS-v2.41 P2-1）：华为对未登录访客也会发
-                // 匿名 J_SESSION_ID，只查 cookie 名会把匿名会话存成「已就绪」。
-                persistHwVerified(tok, second)
-            } else if (provider == P_DB) {
-                // 豆包不需要 probe：游客态一个 cookie 都拿不到（实测），
-                // 有 sessionid 就等于已登录。只在本地做一次格式检查。
-                val ck = tok.trim()
-                if (!DoubaoWebCheckin.hasSession(ck)) {
-                    Toast.makeText(
-                        this,
-                        "这段 Cookie 里没找到 sessionid / sid_tt / uid_tt / sid_guard，请重新复制整条 Cookie",
-                        Toast.LENGTH_LONG
-                    ).show()
-                } else {
-                    persistDb(ck, auto = false)
-                    Toast.makeText(this, "已保存豆包 Cookie", Toast.LENGTH_SHORT).show()
+                P_HW -> persistHwVerified(tok, second)
+                P_DB -> {
+                    if (!DoubaoWebCheckin.hasSession(tok)) {
+                        Toast.makeText(
+                            this,
+                            "这段 Cookie 里没找到 sessionid / sid_tt / uid_tt / sid_guard，请重新复制整条 Cookie",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        persistDb(tok, auto = false)
+                        Toast.makeText(this, "已保存豆包 Cookie", Toast.LENGTH_SHORT).show()
+                    }
                 }
-            } else if (provider == P_ZP) {
-                // 智谱：游客也有一整套 token，所以不能只判「有没有 chatglm_token」，
-                // 必须让 ZhipuCheckin.hasSession 去看 JWT 里的 is_guest。
-                val ck = tok.trim()
-                if (!ZhipuCheckin.hasSession(ck)) {
-                    Toast.makeText(
-                        this,
-                        "这段 Cookie 是游客态或缺少 chatglm_refresh_token：请先在 chatglm.cn 真的登录一次再复制",
-                        Toast.LENGTH_LONG
-                    ).show()
-                } else {
-                    persistZp(ck)
-                    Toast.makeText(this, "已保存智谱 Cookie", Toast.LENGTH_SHORT).show()
+                P_ZP -> {
+                    if (!ZhipuCheckin.hasSession(tok)) {
+                        Toast.makeText(
+                            this,
+                            "这段 Cookie 是游客态或缺少 chatglm_refresh_token：请先在 chatglm.cn 真的登录一次再复制",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        persistZp(tok)
+                        Toast.makeText(this, "已保存智谱 Cookie", Toast.LENGTH_SHORT).show()
+                    }
                 }
-            } else if (provider == P_QF) {
-                // 百度：BDUSS 是登录态、bce-user-info 是 CSRF 令牌，缺任一个都不算登录
-                val ck = tok.trim()
-                if (!DumateCheckin.hasSession(ck)) {
-                    Toast.makeText(
-                        this,
-                        "这段 Cookie 里缺少 BDUSS 或 bce-user-info：还没登录，请重新复制整条 Cookie",
-                        Toast.LENGTH_LONG
-                    ).show()
-                } else {
-                    persistQf(ck)
-                    Toast.makeText(this, "已保存百度智能云 Cookie", Toast.LENGTH_SHORT).show()
+                P_QF -> {
+                    if (!DumateCheckin.hasSession(tok)) {
+                        Toast.makeText(
+                            this,
+                            "这段 Cookie 里缺少 BDUSS 或 bce-user-info：还没登录，请重新复制整条 Cookie",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        persistQf(tok)
+                        Toast.makeText(this, "已保存百度智能云 Cookie", Toast.LENGTH_SHORT).show()
+                    }
                 }
-            } else {
-                saveWb(tok, second, null, null)
-                Toast.makeText(this, "已保存 WorkBuddy 凭据", Toast.LENGTH_SHORT).show()
-                saved = true; finish()
+                else -> {
+                    val ui = CRED_PASTE_UI[provider]
+                    if (ui == null) {
+                        Toast.makeText(this, "未知服务：$provider，未保存凭据", Toast.LENGTH_LONG).show()
+                    } else {
+                        // 单字段凭据型：严格 hasSession + 只读 probe 后才按 provider 落库（强制）
+                        commitVerifiedCred(provider, listOf(tok), ui.first, auto = false, "粘贴的凭据未通过校验")
+                    }
+                }
             }
         }
     }

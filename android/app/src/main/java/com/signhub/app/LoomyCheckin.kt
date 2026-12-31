@@ -62,8 +62,13 @@ object LoomyCheckin {
     /** 登录态判据：结构判断，token 是 `eyJ...` 形态的 JWT（也兼容别的长串）。 */
     fun hasSession(token: String): Boolean {
         val t = token.trim().removePrefix("Bearer ").trim()
-        return t.length >= 20 && !t.contains(' ') && !t.contains('\n')
+        if (t.length < 20 || t.length > 4096) return false
+        // 排除 JSON、空白与普通 UUID —— 页面上很容易扫到这些非凭据长串
+        if (t.any { it.isWhitespace() || it == '"' || it == '{' || it == '}' || it == ',' }) return false
+        return !UUID_RE.matches(t)
     }
+
+    private val UUID_RE = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
     private fun beijingToday(): String {
         val f = SimpleDateFormat("yyyy-MM-dd", Locale.US)

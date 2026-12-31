@@ -167,62 +167,75 @@
 - 「每日 AI 任务」(`daily_ai_*`) 要在 AiPy 客户端实跑一次 `/chat/completions`（带特定
   system prompt + stream）才计入 progress，**app 里不做**（见 §5）
 
-## 2. 新增 provider 的接入清单
+## 2. 新增 provider 的接入清单（身份闭环 + 强制 probe）
 
-按顺序改，漏一处就会出现「配了但不签 / 签了不显示 / 显示了但不能点」。
+按顺序改，漏一处就会出现「配了但不签 / 签了不显示 / 凭据存进别家」。
+**2026-12-31 事故复盘**：登录小浣熊时凭据被写进 WorkBuddy 主账号 —— 根因是
+`LoginWebActivity` 为老 provider 留了 `else -> wbDumpJs()` / `else -> saveWb()` / `?: P_WB`
+三条静默回落，新 provider 没被排除就全部落进 WB；同时盲扫页面第一个 JWT，没有任何服务端探测。
+下面 §2-0 是**最高优先级铁律**，违反即视为接入未完成。
+
+**0. provider 身份闭环（`LoginWebActivity.kt`，最高优先级）**
+- [ ] `KNOWN_PROVIDERS` 登记新 provider；`onCreate` 校验 `EXTRA_PROVIDER ∈ KNOWN_PROVIDERS`，
+      缺失或未知一律提示并 `finish()`，**禁止 `?: P_WB`**
+- [ ] `startFlow()` 末尾只能命中 `P_WB / P_WB_AI`，禁止 `else -> wbOauthFlow()`
+- [ ] `injectExtract()` 只允许 `P_TRAE / P_MM / P_WB / P_WB_AI`，其余一律 `return`；
+      **禁止 `else -> wbDumpJs()`**；`handleDump()` / `saveWb()` / `saveWbBlocking()`
+      入口断言 `provider ∈ {P_WB, P_WB_AI}`
+- [ ] `handleToken()` 断言 `P_TRAE`、`handleMmToken()` 断言 `P_MM`；JS 桥除
+      `isTrustedOrigin()` 域白名单外，回调归属也必须匹配当前 provider
+- [ ] `pasteFallback()`：新 provider 登记 `CRED_PASTE_UI` 并走 `commitVerifiedCred`，
+      按当前 provider 落库；**禁止 `else -> saveWb(...)`**，未知服务一律不保存
+- [ ] 自动采集、手动粘贴两处落库回执（Toast / 状态栏）必须带 provider 名；
+      `EXTRA_TO_LIST` 决定落主账号还是账号库，两条通道绝不串
+- [ ] 静态自检：`grep -nE 'else -> wbDumpJs|else -> saveWb|\?: P_WB|else -> wbOauthFlow' LoginWebActivity.kt`
+      只允许在注释里出现，代码行必须零命中
 
 **A. provider 实现（新文件 `XxxCheckin.kt`）**
-- [ ] `object XxxCheckin`，四个入口：`hasSession(cred)`（纯结构判断，不联网）、
-      `run(cred)`（suspend，签到 + 回读）、`quick(cred)`（不联网预检）、`probe(cred)`（只读探测）
+- [ ] `object XxxCheckin`，三个入口：`hasSession(cred)`（**严格**结构判断，不联网）、
+      `run(cred)`（suspend，签到 + 回读）、`probe(cred)`（只读探测，供采集落库前验身份）
+- [ ] `hasSession` 不得是「长度 ≥ N 且无空格」这种泛化判据：必须排除 JSON、空白、
+      UUID、其他站点长串；不能只靠猜形状，最终由 `probe` 服务端确认
 - [ ] 返回统一 `CheckinResult(provider, status, message, points, totalPoints, streakDays, usedPoints, authFailed)`
 - [ ] `status` 只能是 `success` / `already` / `fail`；「今天没有活动」记 `already`，不记 `fail`
 - [ ] 类头注释写清：上游协议、凭据形态、判据、业务码字典、**实测日期**
 
 **B. 凭据存储**
 - [ ] `Settings.kt`：字段 + `KEY_*` + 读侧 `d(p[KEY])` + 写侧 `putCred(...)`
-- [ ] 需要多账号：`MultiAccounts.kt` 加 `*Account` + `*AccountStore`（`SecretBox.encryptKeep`
-      + `AccountIds.stable` + `upsert` 按凭据去重并保留历史字段）。凭据是单字段的优先复用
-      `CredAccountStore`（一家一个 pref）
+- [ ] 需要多账号：`MultiAccounts.kt` 的 `CredAccountStore` 加一份（一文件一 JSONArray）
+      并登记 `of(provider)`；用了 `SecretBox.encryptKeep` + `AccountIds.stable` + 按凭据去重
 
-**C. LocalApi.kt（最容易漏，逐项核对）**
-- [ ] `configFallback` 的 fams、`/api/config` 的 `providers.put(...)`、`saveConfig` 保存分支、
-      `resetCreds` 清理分支（`<key>.<field>` 命名）
-- [ ] `probe(key)` 分支
-- [ ] `isReady(key)`：判据与 provider 的 `hasSession` 一致；多账号用「任一账号可用」
-- [ ] `allDoneToday()`：新增 `xxxExpect`（多账号 = 账号列表长度）并 `allOkOf(key, expect)`
-- [ ] `checkinAll()`：派发 job（每个账号一个）+ `idx++` 顺序取结果 + `store.upsert(day, r, acctKey(id))`
-      + 非主账号回写 `*AccountStore.update`
-- [ ] 单家签到分支（`key == "..."`），多账号要遍历
+**C. LocalApi.kt / CheckinRunner.kt（集中清单，别再散落枚举）**
+- [ ] 新增凭据型一家只改：两份 `CRED_PROVIDERS`、`credMainOf`、`credHasSession`、
+      `credRunOnce`（`credKind`/`credLabel`/`credShapeHint` 有差异才加），
+      以及 `CheckinRunner.multiCred` / `label`；**禁止在 status / checkinAll / allDoneToday /
+      probe / saveConfig / resetCreds / detail 里新写 provider 名**
+- [ ] `configFallback` fams、`/api/config` providers 表、保存/重置分支随清单覆盖；`famKeys` 含新家
 - [ ] `status()` 的 `providerRow(...)`：**以账号列表为准**（`acctCount` + `accounts[]`），
       不靠当天记录反推；没配置也要有 `issues` 提示
-- [ ] `/api/config` 的 `provs` detail、`famKeys`
 
-**D. 后台定时（`CheckinRunner.kt`）**
-- [ ] 与 LocalApi 用**同一份账号集合**（`multiXxx(ctx, s)`），否则定时和手动签的不是同一批号
-- [ ] 当天已有记录（`store.doneResult`）就跳过；异常必须自己 catch（裸线程抛异常会崩进程）
+**D. 站内登录采集（`LoginWebActivity.kt`）**
+- [ ] `P_XX` 常量 + `isTrustedUrl` 最小域白名单 + `startFlow` + `xxFlow` + `xxCapture`
+- [ ] `xxCapture`：域白名单 → **精确 key / 域 Cookie 提取**（`storageTokenCandidates` 按键名
+      过滤，禁止「盲取第一个 JWT」）→ `credHasSessionLocal` → **强制 `probeCred` 确认** →
+      `persistSingleCred`（按 `toList` 落 `Settings` 或 `CredAccountStore.of`）
+- [ ] `onPageFinished` 与 `extractNow` 两处都分派到该 provider 的 `xxCapture`
+- [ ] 顶栏三态文案（未登录 / 校验中 / 校验失败）写具体缺什么；失败绝不落库
 
-**E. 站内登录采集（`LoginWebActivity.kt`）**
-- [ ] `P_XX` 常量 + `isTrustedUrl` 白名单（**只列必要域**）+ `startFlow` + `HOME_URL`
-- [ ] `onPageFinished` 里 `if (provider == P_XX && !saved && url != null) xxCapture(false)`
-- [ ] `xxCapture`：先判 `currentUrl` 在可信域 → 取 cookie/JS 值 → `hasSession` 结构校验 →
-      落库（主账号 `saveBlocking`，多账号 `EXTRA_TO_LIST` 走账号库）
-- [ ] 顶栏三态文案（未登录 / 已采集 / 采集失败）要写具体缺什么（如「Cookie 里没有 wps_sid」）
+**E. 多账号管理页（`MultiAccountsActivity.kt`，仅多账号需要）**
+- [ ] `CRED_KEYS` 登记（各 `when` 用 `in CRED_KEYS` 收口，禁止再写 `P_WC, P_LX, P_MB` 枚举）
+- [ ] `kicker` / `subtitle` / `loginProvider` / `emptyHint` / `rows()` / `manualAdd()`
+      / `checkOne` / `checkAll` / `rename` / `autoNameOf` / `confirmDelete` / `checkCredOne` 全覆盖
+- [ ] `manualAdd()` 也走 `verifyCredForManual`：**hasSession + 只读 probe 强制校验**后才 upsert
 
-**F. 多账号管理页（`MultiAccountsActivity.kt`，仅多账号需要）**
-- [ ] `P_XX` 常量 + `provider = when (rawProvider)` 白名单（**不加就会静默串到 Trae**）
-- [ ] `kicker` / `subtitle` / `loginProvider` / `emptyHint` / `rows()` / `manualAdd()`（提示、字段、保存）
-      / `checkOne` / `checkAll` / `rename` / `autoNameOf` / 删除 —— 每个 `when` 都要有分支
+**F. 前端（`backend/web/static/app.js` + `index.html`）**
+- [ ] `LABELS` / `CRED_UI` / `EMOJI` / `LOGIN_PROVIDERS` / `PC_LOGIN_HINT` / `GUIDE` /
+      `index.html` 记录页筛选 chip 全覆盖；`singleOnly` 只放真单账号
+- [ ] 配置卡、保存映射、重置凭据字段表、配置页状态行全部读 `CRED_UI`，别另写一套
 
-**G. 前端（`backend/web/static/app.js` + `index.html`）**
-- [ ] `LABELS` / `EMOJI` / `LOGIN_PROVIDERS` / 模式文案（`直连` vs `接口`）
-- [ ] 配置卡字段（`pv-xx .f-xx-cookie`）、显隐切换、保存映射、重置凭据字段、帮助文案
-- [ ] 配置页「已配置 / 已失效」行与账号数
-- [ ] 记录页筛选 chip（`data-p`）
-- [ ] 单账号的加进 `singleOnly`，不要给「多账号管理」按钮
-
-**H. 协议镜像与许可**
+**G. 协议镜像与许可**
 - [ ] 需要 PC 模式就同步 `backend/signbot/<key>.py`（单账号演示，标注「仅供协议参考」）
-- [ ] 协议来自 L0NE-6：`NOTICE.txt` 写清脚本名 + 版本 + MIT 归属；`.py` 文件逐字节保持上游原文
+- [ ] 协议来自 L0NE-6：不要改 vendored 上游脚本；本 fork 只在本机 Kotlin 侧实现
 
 ## 3. 判定与文案规范
 
@@ -270,6 +283,10 @@ L0NE-6 侧钉在 `UPSTREAM.json` 的 commit 已等于各仓库最新 commit（41
   不做。签到 + 已达标任务领取照做；未达标任务在报告里按「需在客户端用一次」提示。
 - Trustoken 未绑手机号 / 未实名时签到会被拒（上游原文含「绑定手机号 / 实名认证」），
   按业务拒绝报出原文，不重试、不算 `authFailed`。
+- **2026-12-31 已修：登录页身份闭环 + 强制 probe**。原先 `injectExtract` /
+  `pasteFallback` 的 `else` 都回落到 WorkBuddy，导致登小浣熊把凭据写进 WB 主账号；
+  现在未知 provider 直接拒绝、WB 桥断言归属、采集与粘贴一律 `hasSession` + 只读
+  `probe` 通过后才按 `toList` 落对应 provider，多账号手动添加同样强制 probe。
 
 ## 6. README 与实际代码不一致（重要）
 

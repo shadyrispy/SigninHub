@@ -26,8 +26,8 @@ android {
         applicationId = "com.signhub.app"
         minSdk = 26
         targetSdk = 34
-    versionCode = 295
-        versionName = "2.63"
+    versionCode = 408
+        versionName = "3.2.4-fork"
 
         // L12（BUGS-v2.61）：只保留真机 ABI。原来打出来的 APK 带 arm64-v8a /
         // armeabi-v7a / x86 / x86_64 四份 native 库（libdatastore_shared_counter.so），

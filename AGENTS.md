@@ -39,9 +39,9 @@
 | `wpscomate` | WPS Comate | 整站 Cookie（判据 `wps_sid`） | `comate.wps.cn` + ops 网关 `plus.wps.cn` | ✅ `CredAccountStore.wpsComate` | ✖ |
 | `wpslingxi` | WPS 灵犀 | 整站 Cookie（判据 `wps_sid`） | `lingxi.wps.cn`（兜底 `lingxi.kdocs.cn`） | ✅ `CredAccountStore.wpsLingxi` | ✖ |
 | `mobook` | 墨宝 MoBook | 一条 JWT（同时当 `authorization` 与 `session_id`） | `api-gateway.shuwenda.com` | ✅ `CredAccountStore.moBook` | ✖ |
-| `autoclaw` | AutoClaw（智谱桌面端 2.6） | 桌面端 Bearer access token | `autoglm-acceleration-api.zhipuai.cn` | ✅ `CredAccountStore.autoClaw` | ✖ |
+| `autoclaw` | AutoClaw（智谱桌面端 2.6） | 国内版短信登录或桌面端 Bearer access token | `autoglm-acceleration-api.zhipuai.cn` | ✅ `CredAccountStore.autoClaw` | ✖ |
 | `autoclaw_intl` | AutoClaw 国际版 | 同上，另一套账号体系 | `autoglm-api.autoglm.ai` | ✅ `CredAccountStore.autoClawIntl` | ✖ |
-| `loomy` | Loomy（讯飞 2.0） | 工作区 session token（JWT） | `loomy.xunfei.cn` | ✅ `CredAccountStore.loomy` | ✖ |
+| `loomy` | Loomy（讯飞 2.0） | 上游短信登录返回的工作区 session | `loomy.xunfei.cn` | ✅ `CredAccountStore.loomy` | ✖ |
 | `kuku` | 库库 AI（百度文库 GenFlowPro） | 整站 Cookie（`BDUSS` + `PTOKEN`） | `kuku.baidu.com` + `passport.baidu.com` | ✅ `CredAccountStore.kuku` | ✖ |
 | `raccoon` | 小浣熊 Raccoon Work | Bearer token | 小浣熊主站（`RaccoonCheckin.HOST`） | ✅ `CredAccountStore.raccoon` | ✅ 余额（`available_points`） |
 | `monkeycode` | MonkeyCode 国内版 | 会话 Cookie（`monkeycode_ai_session`） | `monkeycode-ai.com` | ✅ `CredAccountStore.monkeyCode` | ✅ 余额（`balance`/1000） |
@@ -115,6 +115,11 @@
 - 头：`authorization` 与 `session_id` 同填 JWT、`platform: web`、`source_system: dcg-agent-web`
 
 **AutoClaw 中/国际**（`AutoClawCheckin`）
+- 凭据获取：国内版 App 走与 `autoclaw_login.py` 相同的短信登录
+  `POST {HOST_CN}/userapi/v1/agent-send-code`（body 带随机 `device_id`）→
+  `POST {HOST_CN}/userapi/v1/agent-login`（body 含 phone/code/platform=win/source_id/device_id）→
+  `data.access_token`；请求头 `X-Auth-Sign = md5(appid&ts&appkey)` 等桌面端指纹；
+  登录拿到的 token 仍强制 `hasSession + probe` 才落库。国际版仍从桌面客户端复制
 - `GET {userapi}/asset-operation/api/v1/checkin/card`（读今日卡）→
   `POST .../checkin/claim`（body `{"client_request_id": sha256(token|biz_date) 派生的 UUID`）→ 回读卡
 - 头：`X-Version: 2.6.0`、`X-Product: autoclaw`、`X-Tm: win`、`X-Lang: zh-CN`、
@@ -124,6 +129,11 @@
 - 2026-12-18 起旧任务路由 `autoclaw-task-list` / `task-complete` 已下线（404 = 已下线，不是失败）
 
 **Loomy**（`LoomyCheckin`）
+- 凭据获取：网页端 `/api/auth/login` 只下发站点 Cookie（HttpOnly），不给签到要的工作区 session；
+  App 内走与 `loomy_login.py` 相同的短信登录接口 `https://account.xfinfr.com`
+  （`POST /login/phone/sendMsgCode` → `msgid`；`POST /login/phone/checkCode` → `data.session`），
+  请求头 HMAC-SHA1 签名（`account <keyid>:<sig>`，签名串含 Content-MD5/Date/Nonce），
+  拿到 session 后仍强制 `hasSession + probe` 才落库；网页 Cookie 不能当 session 用
 - `GET {ws}/api/workspace/auth/points-summary` → `data.dailyCheckIn.status`
 - `POST {ws}/api/workspace/points/daily-check-in`（body `{"businessDate":"YYYY-MM-DD"}`，北京日）→
   回读 `status == "claimed"` 且 `businessDate` 一致才算成功
@@ -286,7 +296,8 @@ L0NE-6 侧钉在 `UPSTREAM.json` 的 commit 已等于各仓库最新 commit（41
   等于伪造任务进度，本 app 不做。只做每日签到。
 - **小浣熊 `daily_point_claim` 的每日额外积分要过阿里云滑块**（官方脚本用 Playwright 打网页），
   APK 里做不到：报告里如实写「待领取，请去网页工作台手动过验证码」，不当失败重试。
-- **AutoClaw 没有网页端**：token 只能从桌面客户端复制后粘贴，站内采集按钮只给提示、不打开页面。
+- **AutoClaw 没有网页端**：国内版在登录页用手机号 + 验证码（同上游短信登录接口）拿 token；
+  国际版仍只能从桌面客户端复制后粘贴，站内采集按钮只给提示、不打开页面。
 - 七家都**没有 token 续期回写**：过期后统一报 `authFailed`，提示重新登录（与 WPS 三家同口径）。
 - **Trustoken 的「每日 AI 任务」不在 app 里代跑**：`daily_ai_1/5` 的 progress 只认真实
   AiPy 客户端的 `/chat/completions` 调用（含 3.5 万字 system prompt），本地伪造等于刷量，

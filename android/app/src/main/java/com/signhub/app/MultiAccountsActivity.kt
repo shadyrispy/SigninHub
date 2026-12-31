@@ -143,7 +143,7 @@ class MultiAccountsActivity : Activity() {
         P_WC -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存 comate.wps.cn 的整站 Cookie（判据 wps_sid）；每日定时会在后台遍历所有账号签到。"
         P_LX -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存 lingxi.wps.cn 的整站 Cookie（判据 wps_sid）；每月体验版权益仍按原口径处理。"
         P_MB -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存一条 JWT（同时当 authorization 与 session_id）；每日定时会在后台遍历所有账号签到。"
-        P_AC, P_AC_AI -> "还没有账号\n\n点上方「＋ 添加账号」手动粘贴桌面客户端的 access token（AutoClaw 没有网页端）。\n也可以直接在「签到配置」那张卡里填主账号；每日定时会在后台遍历所有账号签到。"
+        P_AC, P_AC_AI -> "还没有账号\n\n点上方「＋ 添加账号」：国内版可用手机号 + 验证码登录，或手动粘贴 access token；国际版需粘贴桌面客户端的 token。\n也可以直接在「签到配置」那张卡里填主账号；每日定时会在后台遍历所有账号签到。"
         P_LOOMY -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存工作区 session token；每日定时会在后台遍历所有账号签到。"
         P_KUKU -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存整站 Cookie（必须含 BDUSS，最好也带 PTOKEN 用于换发业务令牌）；每日定时会在后台遍历所有账号签到。"
         P_RC -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存访问 token；签到判据是积分账单里出现当天的每日发放。"
@@ -508,16 +508,16 @@ class MultiAccountsActivity : Activity() {
             P_MB -> "填墨宝的 JWT（eyJ 开头、两段点、共三段）。\n" +
                 "浏览器 F12 → Application → Local Storage 里找 eyJ 开头的值整条复制。\n" +
                 "这条 JWT 同时当 authorization 与 session_id 用。"
-            P_AC, P_AC_AI -> "填桌面客户端里的 access token（Bearer 后面那一串）。\n" +
-                "AutoClaw 没有网页端，只能在桌面端登录后复制；\n" +
+            P_AC, P_AC_AI -> "填 AutoClaw 的 access token（Bearer 后面那一串）。\n" +
+                "国内版可在登录页用手机号 + 验证码登录拿到；国际版只能从桌面客户端复制。\n" +
                 "国际版与国内版是两套账号，别填串了。"
-            P_LOOMY -> "填 Loomy 的工作区 session token（eyJ 开头的 JWT）。\n" +
-                "浏览器 F12 → Application → Local Storage 里找 eyJ 开头的值整条复制。"
+            P_LOOMY -> "填 Loomy 的工作区 session（手机验证码登录拿到的，或上游 loomy_login.py 输出的 session）。\n" +
+                "网页登录只给站点 Cookie，拿不到这个 session。"
             P_KUKU -> "填 kuku.baidu.com 的整站 Cookie（必须含 BDUSS，\n" +
                 "强烈建议也带 PTOKEN —— 没有 PTOKEN 时要靠 Cookie 里已有的 STOKEN）。\n" +
                 "浏览器 F12 → Application → Cookies 里整行复制即可。"
-            P_RC -> "填小浣熊的访问 token（Bearer 后面那一串）。\n" +
-                "浏览器 F12 → Application → Local Storage 里找 eyJ 开头的值，或从请求头 authorization 复制。"
+            P_RC -> "填小浣熊的访问 token（Bearer 后面那一串，授权换取或请求头 authorization 里复制）。\n" +
+                "网页普通登录不会把它写进 Local Storage。"
             P_MK, P_MK_AI -> "填 MonkeyCode 的整站 Cookie（含 monkeycode_ai_session）。\n" +
                 "也可以只粘 session 值，本机会自动补成 monkeycode_ai_session=…"
             P_TRUST -> "填 Trustoken 的 API 令牌（sk- 开头，在站内「令牌」页新建/复制）。\n" +

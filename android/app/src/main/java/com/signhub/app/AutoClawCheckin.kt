@@ -57,6 +57,12 @@ object AutoClawCheckin {
     private const val CARD_PATH = "/asset-operation/api/v1/checkin/card"
     private const val CLAIM_PATH = "/asset-operation/api/v1/checkin/claim"
 
+    // 上游国内版短信登录（autoclaw_login.py）：直接拿 access_token，不依赖桌面客户端。
+    private const val SEND_CODE_PATH = "/userapi/v1/agent-send-code"
+    private const val LOGIN_PATH = "/userapi/v1/agent-login"
+    private const val LOGIN_CLIENT_VERSION = "1.18.5"
+    private const val PHONE_RE = "^1[3-9]\\d{9}$"
+
     private const val CARD_VERSION = "2.6.0"
     private const val CARD_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
@@ -89,6 +95,90 @@ object AutoClawCheckin {
         val t = token.trim().removePrefix("Bearer ").trim()
         return t.length >= 20 && !t.contains(' ')
     }
+
+    // ── 国内版短信登录（与上游 autoclaw_login.py 同协议） ──────────────
+
+    fun normalizePhone(raw: String): String? {
+        var t = raw.trim().replace(Regex("[\\s-]"), "")
+        if (t.startsWith("+86")) t = t.substring(3)
+        else if (t.length == 13 && t.startsWith("86")) t = t.substring(2)
+        return if (Regex(PHONE_RE).matches(t)) t else null
+    }
+
+    fun normalizeCode(raw: String): String? {
+        val t = raw.trim()
+        return if (Regex("^\\d{6}$").matches(t)) t else null
+    }
+
+    /** 登录接口的签名头（不带 token；签名 = md5(appid&秒级时间戳&appkey)）。 */
+    private fun loginHeaders(): Map<String, String> {
+        val ts = (System.currentTimeMillis() / 1000).toString()
+        return buildMap {
+            put("Content-Type", "application/json")
+            put("Accept", "*/*")
+            put("X-Version", LOGIN_CLIENT_VERSION)
+            put("X-Product", "autoclaw")
+            put("X-Client-Type", "pc")
+            put("X-Harness-Type", "zcode")
+            put("X-Tm", "win")
+            put("X-Lang", "zh-CN")
+            put("X-Channel", "official")
+            put("X-Auth-Appid", APP_ID)
+            put("X-Auth-TimeStamp", ts)
+            put("X-Auth-Sign", md5("$APP_ID&$ts&$APP_KEY"))
+            put("X-Trace-Id", UUID.randomUUID().toString().replace("-", ""))
+        }
+    }
+
+    /** 发送国内版短信验证码，返回本次登录要原样带回的 device_id。 */
+    suspend fun sendSmsCode(phoneRaw: String): String = withContext(Dispatchers.IO) {
+        val phone = normalizePhone(phoneRaw)
+            ?: throw IllegalArgumentException("手机号格式不对，需要 11 位中国大陆号码")
+        val deviceId = UUID.randomUUID().toString().replace("-", "") +
+            UUID.randomUUID().toString().replace("-", "")
+        val body = JSONObject()
+            .put("phone", phone).put("source_id", "autoclaw").put("device_id", deviceId)
+            .toString()
+        val (http, text) = post(HOST_CN + SEND_CODE_PATH, loginHeaders(), body)
+        val doc = try { JSONObject(text.trim()) } catch (e: Exception) {
+            throw IllegalStateException("发码失败：接口返回非 JSON（HTTP $http）")
+        }
+        if (http !in 200..299 || doc.optInt("code", -1) != 0) {
+            val msg = doc.optString("msg").ifBlank { doc.optString("message") }
+            throw IllegalStateException("发码失败：" +
+                msg.ifBlank { "HTTP $http / code=${doc.opt("code")}" })
+        }
+        val ok = doc.optJSONObject("data")?.optBoolean("result", false) ?: false
+        if (!ok) throw IllegalStateException("发码失败：上游返回 result=false")
+        deviceId
+    }
+
+    /** 提交国内版短信验证码登录，返回 access_token（仍由 commitVerifiedCred 强制 probe）。 */
+    suspend fun loginWithCode(phoneRaw: String, codeRaw: String, deviceId: String): String =
+        withContext(Dispatchers.IO) {
+            val phone = normalizePhone(phoneRaw)
+                ?: throw IllegalArgumentException("手机号格式不对，需要 11 位中国大陆号码")
+            val code = normalizeCode(codeRaw)
+                ?: throw IllegalArgumentException("验证码格式不对，需要 6 位数字")
+            val body = JSONObject()
+                .put("phone", phone).put("code", code.toInt())
+                .put("platform", "win").put("source_id", "autoclaw")
+                .put("device_id", deviceId).toString()
+            val (http, text) = post(HOST_CN + LOGIN_PATH, loginHeaders(), body)
+            val doc = try { JSONObject(text.trim()) } catch (e: Exception) {
+                throw IllegalStateException("登录失败：接口返回非 JSON（HTTP $http）")
+            }
+            if (http !in 200..299 || doc.optInt("code", -1) != 0) {
+                val msg = doc.optString("msg").ifBlank { doc.optString("message") }
+                throw IllegalStateException("登录失败：" +
+                    msg.ifBlank { "HTTP $http / code=${doc.opt("code")}" })
+            }
+            val d = doc.optJSONObject("data") ?: JSONObject()
+            val tok = d.optString("access_token").ifBlank { d.optString("accessToken") }
+                .trim().removePrefix("Bearer ").trim()
+            if (tok.isBlank()) throw IllegalStateException("登录成功但响应缺少 access_token")
+            tok
+        }
 
     private fun md5(s: String): String =
         MessageDigest.getInstance("MD5").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }

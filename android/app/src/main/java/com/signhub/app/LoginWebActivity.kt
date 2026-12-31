@@ -2,6 +2,7 @@ package com.signhub.app
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -209,6 +210,8 @@ class LoginWebActivity : Activity() {
     @Volatile private var mmNickname = ""
     /** 小浣熊网页授权的一次性 state（校验 office-raccoon:// 回调，防串号 / CSRF）。 */
     private var rcState = ""
+    /** 短信验证码登录弹窗是否已打开（避免轮询/重复点击叠弹窗）。 */
+    private var smsDialogOpen = false
 
     /**
      * Activity 已销毁标记。
@@ -656,9 +659,6 @@ class LoginWebActivity : Activity() {
                 }
                 if ((provider == P_MK || provider == P_MK_AI) && !saved && url != null) {
                     mkCapture(false)
-                }
-                if (provider == P_LOOMY && !saved && url != null) {
-                    loomyCapture(false)
                 }
                 if (provider == P_RC && !saved && url != null) {
                     rcCapture(false)
@@ -1419,20 +1419,166 @@ class LoginWebActivity : Activity() {
         commitVerifiedCred(provider, listOf(ck), label, auto, "Cookie 里没有会话")
     }
 
-    // ── Loomy（讯飞）────────────────────────────────────────────────
+    // ── 短信验证码登录弹窗（Loomy / AutoClaw 国内版共用）─────────────
 
-    private val LOOMY_URL = "https://loomy.xunfei.cn/"
-
-    private fun loomyFlow() {
-        status.text = "在下方登录 Loomy：登录后会自动读取工作区 token，也可以点「确认」手动读取"
-        web.loadUrl(LOOMY_URL)
+    /**
+     * 通用「手机号 → 验证码 → 校验落库」弹窗。
+     *
+     * 有些 provider 的网页登录只下发站点 Cookie，拿不到签到要的 session/token
+     * （Loomy 工作区 session、AutoClaw 桌面端 access token）；上游脚本自己也是走
+     * 手机短信登录接口拿凭据。这里复用同一套弹窗，拿到的凭据仍交给
+     * [commitVerifiedCred] 做强制 hasSession + 只读 probe，绝不跳过身份校验。
+     */
+    private fun credSmsLogin(
+        title: String,
+        desc: String,
+        label: String,
+        providerKey: String,
+        normalizePhone: (String) -> String?,
+        normalizeCode: (String) -> String?,
+        sendCode: suspend (String) -> String,
+        loginWithCode: suspend (String, String, String) -> String,
+    ) {
+        if (destroyed || smsDialogOpen || saved) return
+        smsDialogOpen = true
+        val input = EditText(this).apply {
+            hint = "11 位手机号"
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            setSingleLine(true)
+        }
+        val pad = (18 * resources.displayMetrics.density).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("$title · 短信登录")
+            .setMessage(desc)
+            .setView(box)
+            .setPositiveButton("发送验证码") { _, _ ->
+                val norm = normalizePhone(input.text.toString())
+                if (norm == null) {
+                    smsDialogOpen = false
+                    Toast.makeText(this, "手机号格式不对，需要 11 位中国大陆号码", Toast.LENGTH_LONG).show()
+                    credSmsLogin(title, desc, label, providerKey, normalizePhone, normalizeCode, sendCode, loginWithCode)
+                    return@setPositiveButton
+                }
+                status.text = "正在向 $norm 发送 $label 验证码…"
+                Thread {
+                    try {
+                        val sent = runBlocking { sendCode(norm) }
+                        ui {
+                            if (destroyed) return@ui
+                            smsDialogOpen = false
+                            credSmsCodeDialog(title, desc, label, providerKey, norm, sent,
+                                normalizeCode, loginWithCode)
+                        }
+                    } catch (e: Exception) {
+                        ui {
+                            if (destroyed) return@ui
+                            smsDialogOpen = false
+                            val msg = e.message ?: e.javaClass.simpleName
+                            status.text = msg
+                            Toast.makeText(this@LoginWebActivity, msg, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.also { it.isDaemon = true }.start()
+            }
+            .setNegativeButton("取消") { _, _ ->
+                smsDialogOpen = false
+                status.text = "已取消 $label 短信登录；也可以点「粘贴」填已有凭据"
+            }
+            .setOnCancelListener { smsDialogOpen = false }
+            .show()
     }
 
-    private fun loomyCapture(auto: Boolean) {
-        if (!trustOk("当前页面不在讯飞域内，请先打开 loomy.xunfei.cn", auto)) return
-        storageTokenCandidates { cands ->
-            commitVerifiedCred(P_LOOMY, cands, "Loomy", auto, "没在页面存储里找到 token：请确认已登录，或点「粘贴」手动填")
+    private fun credSmsCodeDialog(
+        title: String,
+        desc: String,
+        label: String,
+        providerKey: String,
+        phone: String,
+        sentToken: String,
+        normalizeCode: (String) -> String?,
+        loginWithCode: suspend (String, String, String) -> String,
+    ) {
+        if (destroyed || saved) return
+        smsDialogOpen = true
+        status.text = "验证码已发到 $phone，请在弹窗里填写 6 位验证码"
+        val input = EditText(this).apply {
+            hint = "6 位短信验证码"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setSingleLine(true)
         }
+        val pad = (18 * resources.displayMetrics.density).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("$title · 输入验证码")
+            .setMessage("验证码已发送到 $phone（5 分钟内有效）。")
+            .setView(box)
+            .setPositiveButton("登录") { _, _ ->
+                val code = normalizeCode(input.text.toString())
+                if (code == null) {
+                    smsDialogOpen = false
+                    Toast.makeText(this, "验证码需为 6 位数字", Toast.LENGTH_LONG).show()
+                    credSmsCodeDialog(title, desc, label, providerKey, phone, sentToken,
+                        normalizeCode, loginWithCode)
+                    return@setPositiveButton
+                }
+                status.text = "正在提交 $label 验证码登录…"
+                Thread {
+                    try {
+                        val cred = runBlocking { loginWithCode(phone, code, sentToken) }
+                        ui {
+                            if (destroyed) return@ui
+                            smsDialogOpen = false
+                            commitVerifiedCred(providerKey, listOf(cred), label, false,
+                                "$label 登录拿到的凭据未通过服务端校验，请重新登录或点「粘贴」")
+                        }
+                    } catch (e: Exception) {
+                        ui {
+                            if (destroyed) return@ui
+                            smsDialogOpen = false
+                            val msg = e.message ?: e.javaClass.simpleName
+                            status.text = msg
+                            Toast.makeText(this@LoginWebActivity, msg, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.also { it.isDaemon = true }.start()
+            }
+            .setNegativeButton("取消") { _, _ ->
+                smsDialogOpen = false
+                status.text = "已取消 $label 登录；可再点「登录」重新获取验证码"
+            }
+            .setOnCancelListener { smsDialogOpen = false }
+            .show()
+    }
+
+    // ── Loomy（讯飞）────────────────────────────────────────────────
+
+    /**
+     * Loomy 不打开网页：站点网页登录用的是站点自己的 Cookie 会话，
+     * 签到要的是上游 `account.xfinfr.com` 短信登录返回的工作区 session
+     * （与 L0NE-6 `loomy_login.py` 一致）。所以这里直接做手机号 + 验证码登录。
+     */
+    private fun loomyFlow() {
+        status.text = "Loomy 用手机号 + 验证码登录（网页登录拿不到签到用的 session）"
+        credSmsLogin(
+            title = "Loomy",
+            desc = "网页登录只拿到站点 Cookie，拿不到签到用的工作区 session。" +
+                "这里走与官方脚本相同的短信登录接口：先发验证码，再填验证码。",
+            label = "Loomy",
+            providerKey = P_LOOMY,
+            normalizePhone = { LoomyCheckin.normalizePhone(it) },
+            normalizeCode = { LoomyCheckin.normalizeCode(it) },
+            sendCode = { LoomyCheckin.sendSmsCode(it) },
+            loginWithCode = { p, c, m -> LoomyCheckin.loginWithCode(p, c, m) },
+        )
     }
 
     // ── 小浣熊 Raccoon Work ─────────────────────────────────────────
@@ -1475,33 +1621,69 @@ class LoginWebActivity : Activity() {
         if (saved) return
         if (!trustOk("当前页面不在 Trustoken 域内，请先打开 www.trustoken.cn", auto)) return
         val js = "(function(){try{var uid='';" +
-            "var u=(window.localStorage&&window.localStorage.getItem('user'))||'';" +
-            "if(u){try{var o=JSON.parse(u);uid=String(o.id||'');}catch(e){}}" +
-            "var t=(document.body&&document.body.innerText)||'';" +
-            "var m=t.match(/sk-[A-Za-z0-9_-]{16,}/);" +
-            "return uid+'#'+(m?m[0]:'');}catch(e){return '#';}})()"
+            "try{var u=(window.localStorage&&window.localStorage.getItem('user'))||'';" +
+            "if(u){var o=JSON.parse(u);uid=String(o.id||'');}}catch(e){}" +
+            "function grab(t){var out=[];var re=/sk-[A-Za-z0-9_-]{16,}/g;var m;while((m=re.exec(t))){if(out.indexOf(m[0])<0)out.push(m[0]);}return out;}" +
+            "var cands=grab((document.body&&document.body.innerText)||'');" +
+            "var els=document.querySelectorAll('input,textarea');" +
+            "for(var i=0;i<els.length;i++){var v=els[i].value;if(v)cands=cands.concat(grab(v));}" +
+            "return uid+'#'+cands.slice(0,8).join(',');}catch(e){return '#';}})()"
         web.evaluateJavascript(js) { raw ->
             var s = (raw ?: "").trim()
             if (s.length >= 2 && s.startsWith("\"") && s.endsWith("\"")) s = s.substring(1, s.length - 1)
             val uid = s.substringBefore('#').trim()
-            val key = s.substringAfter('#', "").trim()
-            if (key.isBlank() || !TrustokenCheckin.hasSession(key)) {
-                if (!auto) status.text = "页面里还没出现 sk- 令牌：点「新建令牌」生成一个，或复制后粘贴到配置卡"
-                return@evaluateJavascript
-            }
-            val cands = s.split('#').drop(1).filter { it.isNotBlank() }.map { k ->
-                if (uid.isBlank()) k else "$k|$uid"
-            }
-            commitVerifiedCred(P_TRUST, cands, "Trustoken 灵石", auto,
-                "页面里还没出现 sk- 令牌：点「新建令牌」生成一个，或复制后粘贴到配置卡")
+            val pageKeys = s.substringAfter('#', "").split(',').map { it.trim() }.filter { it.isNotBlank() }
+            val cookie = try {
+                CookieManager.getInstance().getCookie("https://www.trustoken.cn")
+            } catch (e: Exception) { null } ?: ""
+            // 令牌页正文通常把已有 key 打码，完整 key 只在令牌列表接口里；后台用 Cookie 读一次，
+            // 与页面扫到的候选合并后统一走 hasSession + probe，服务端不认的不会落库。
+            Thread {
+                val fetched = try {
+                    runBlocking { TrustokenCheckin.fetchTokensByCookie(cookie, uid) }
+                } catch (e: Exception) { JSONObject() }
+                val fUid = fetched.optString("uid").trim().ifBlank { uid }
+                val arr = fetched.optJSONArray("keys")
+                val keys = ArrayList<String>()
+                if (arr != null) for (i in 0 until arr.length()) {
+                    val k = arr.optString(i).trim()
+                    if (k.isNotBlank()) keys.add(k)
+                }
+                keys.addAll(pageKeys)
+                val cands = keys.distinct().filter { TrustokenCheckin.hasSession(it) }
+                    .map { k -> if (fUid.isBlank()) k else "$k|$fUid" }
+                ui {
+                    if (destroyed || saved) return@ui
+                    if (cands.isEmpty()) {
+                        if (!auto) status.text = "页面里还没出现 sk- 令牌：点「新建令牌」生成一个，或复制后粘贴到配置卡"
+                        return@ui
+                    }
+                    commitVerifiedCred(P_TRUST, cands, "Trustoken 灵石", auto,
+                        "页面里还没拿到可用令牌：点「新建令牌」生成一个，或复制后粘贴到配置卡")
+                }
+            }.also { it.isDaemon = true }.start()
         }
     }
 
-    // ── AutoClaw 中 / 国际：没有网页可登录 ──────────────────────────
+    // ── AutoClaw 中 / 国际 ──────────────────────────────────────────
 
     private fun acFlow() {
-        val label = if (provider == P_AC_AI) "AutoClaw 国际版" else "AutoClaw"
-        status.text = "$label 的 token 只能从桌面客户端复制：" +
+        if (provider == P_AC) {
+            status.text = "AutoClaw 国内版用手机号 + 验证码登录（与上游脚本同一套接口）"
+            credSmsLogin(
+                title = "AutoClaw",
+                desc = "AutoClaw 国内版没有可用的网页登录；这里走与上游脚本相同的短信登录接口拿 access token。" +
+                    "国际版仍需从桌面客户端复制 token。",
+                label = "AutoClaw",
+                providerKey = P_AC,
+                normalizePhone = { AutoClawCheckin.normalizePhone(it) },
+                normalizeCode = { AutoClawCheckin.normalizeCode(it) },
+                sendCode = { AutoClawCheckin.sendSmsCode(it) },
+                loginWithCode = { p, c, d -> AutoClawCheckin.loginWithCode(p, c, d) },
+            )
+            return
+        }
+        status.text = "AutoClaw 国际版的 token 只能从桌面客户端复制：" +
             "打开桌面端登录后，在「签到配置」那张卡里粘贴 access token，本机不保存其他任何东西"
         // 不加载任何页面：这里没有可信的网页入口，硬开一个猜的地址只会给用户一个 404。
     }
@@ -2364,8 +2546,8 @@ class LoginWebActivity : Activity() {
                 status.text = "Loomy token 已保存，可以点「关闭」返回"
                 return
             }
-            status.text = "正在读取 Loomy token…"
-            loomyCapture(false)
+            status.text = "Loomy 请用手机号 + 验证码登录，或点「粘贴」填已有 session"
+            loomyFlow()
             return
         }
         if (provider == P_RC) {
@@ -2377,8 +2559,16 @@ class LoginWebActivity : Activity() {
             rcCapture(false)
             return
         }
-        if (provider == P_AC || provider == P_AC_AI) {
-            status.text = "AutoClaw 的 token 只能从桌面客户端复制：请把 token 粘贴到「签到配置」里对应那张卡"
+        if (provider == P_AC) {
+            if (saved) {
+                status.text = "AutoClaw token 已保存，可以点「关闭」返回"
+                return
+            }
+            acFlow()
+            return
+        }
+        if (provider == P_AC_AI) {
+            status.text = "AutoClaw 国际版的 token 只能从桌面客户端复制：请把 token 粘贴到「签到配置」里对应那张卡"
             return
         }
         if (provider == P_TRUST) {
@@ -3062,7 +3252,7 @@ class LoginWebActivity : Activity() {
         P_MB to ("墨宝" to "JWT（eyJ 开头三段）；F12 → Application → Local Storage 里找 eyJ 开头的值整条复制"),
         P_AC to ("AutoClaw" to "桌面客户端登录后复制的 access token（AutoClaw 没有网页端）"),
         P_AC_AI to ("AutoClaw 国际版" to "autoglm.ai 那套账号的桌面端 access token，与国内版不通用"),
-        P_LOOMY to ("Loomy" to "工作区 session token；登录 loomy.xunfei.cn 后从 Local Storage 复制"),
+        P_LOOMY to ("Loomy" to "工作区 session（手机验证码登录拿到的，或上游 loomy_login.py 输出的 session；不是网页 Cookie）"),
         P_KUKU to ("库库 AI" to "整串 Cookie（必须含 BDUSS，建议带 PTOKEN）；F12 → Application → Cookies 整行复制"),
         P_RC to ("小浣熊" to "访问 token（Bearer 后面那一串）；从工作台请求头 authorization 或桌面客户端 auth.json 的 access_token 复制"),
         P_MK to ("MonkeyCode" to "整站 Cookie（含 monkeycode_ai_session）；也可以只粘 session 值"),

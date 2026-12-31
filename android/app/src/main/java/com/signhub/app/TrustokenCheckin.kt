@@ -97,6 +97,64 @@ object TrustokenCheckin {
 
     private class ApiError(val msg: String, val auth: Boolean) : Exception(msg)
 
+    /**
+     * 用 WebView 登录 Cookie 读令牌列表（只读）。
+     *
+     * 令牌页正文把已有 key 打码显示，扫 body 拿不到完整 sk-；列表接口返回完整 key。
+     * 接口路径/结构不认识时返回空 keys，由调用方回退到正文扫描 / 手动粘贴。
+     * 产出仍然只交给 commitVerifiedCred 的 hasSession + probe 校验后才落库。
+     */
+    suspend fun fetchTokensByCookie(cookie: String, uidHint: String): JSONObject =
+        withContext(Dispatchers.IO) {
+            val out = JSONObject().put("uid", uidHint.trim()).put("keys", org.json.JSONArray())
+            if (cookie.isBlank()) return@withContext out
+            var uid = uidHint.trim()
+            try {
+                if (uid.isBlank()) {
+                    val req = Request.Builder().url(BASE + SELF_PATH).get()
+                        .addHeader("Cookie", cookie)
+                        .addHeader("Accept", "application/json")
+                        .addHeader("User-Agent", UA)
+                        .build()
+                    client.newCall(req).execute().use { r ->
+                        val t = r.body?.string() ?: ""
+                        if (r.code in 200..299) {
+                            val d = data(JSONObject(t.trim()))
+                            uid = d.opt("id")?.toString().orEmpty().trim()
+                            if (uid.isBlank()) uid = d.opt("user_id")?.toString().orEmpty().trim()
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            out.put("uid", uid)
+            try {
+                val b = Request.Builder().url("$BASE/api/token/?p=0&size=100").get()
+                    .addHeader("Cookie", cookie)
+                    .addHeader("Accept", "application/json")
+                    .addHeader("User-Agent", UA)
+                if (uid.isNotBlank()) b.addHeader("New-Api-User", uid)
+                client.newCall(b.build()).execute().use { r ->
+                    val t = r.body?.string() ?: ""
+                    if (r.code !in 200..299) return@withContext out
+                    val doc = JSONObject(t.trim())
+                    val arr = doc.optJSONArray("data")
+                        ?: doc.optJSONObject("data")?.optJSONArray("items")
+                        ?: org.json.JSONArray()
+                    val keys = out.getJSONArray("keys")
+                    for (i in 0 until arr.length()) {
+                        val it = arr.optJSONObject(i) ?: continue
+                        var k = it.optString("key").trim()
+                        if (k.isBlank()) continue
+                        if (!k.startsWith("sk-")) k = "sk-$k"
+                        if (keys.length() < 20) keys.put(k)
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            out
+        }
+
     /** New API 信封：`{success, message, data}`；soft=true 时 success:false 也当结果返回。 */
     private fun call(
         method: String,

@@ -1,5 +1,6 @@
 package com.signhub.app
 
+import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -7,11 +8,15 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 import java.util.concurrent.TimeUnit
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Loomy（讯飞 Loomy 2.0）每日签到 —— 纯 OkHttp，凭据是一个工作区 session token。
@@ -50,6 +55,21 @@ object LoomyCheckin {
     private const val CHECKIN_PATH = "/api/workspace/points/daily-check-in"
     private const val CLIENT_VERSION = "2.0.2"
 
+    // 上游短信登录网关（loomy_login.py）：网页端 /api/auth/login 只下发站点 Cookie，
+    // 拿不到签到要的工作区 session，所以 App 直接走同一套手机号 + 验证码接口。
+    private const val ACC_BASE = "https://account.xfinfr.com"
+    private const val SEND_CODE_PATH = "/login/phone/sendMsgCode"
+    private const val LOGIN_PATH = "/login/phone/checkCode"
+    private const val ACC_KEY_ID = "2thryby66wxi53sk"
+    private const val ACC_KEY_SECRET = "zsak6eadrbawz683wf5r3m2snrwj868r"
+    private const val ACC_APP_ID = "GM3LOOMY"
+    private const val ACC_MODEL_ID = "Web"
+    private const val ACC_DEVICE_ID = "web"
+    private const val ACC_CLIENT_UA = "Loomy|Desktop|Electron|macOS"
+    private const val ACC_CLIENT_VERSION = "1.0.0"
+    private const val ACC_OK = "000000"
+    private const val PHONE_RE = "^1[3-9]\\d{9}$"
+
     private const val STALE = "登录态已失效：请重新登录 Loomy 后再采集一次 token"
 
     private val client: OkHttpClient by lazy {
@@ -69,6 +89,111 @@ object LoomyCheckin {
     }
 
     private val UUID_RE = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+    // ── 上游短信登录（account.xfinfr.com，HMAC-SHA1 签名） ──────────────
+
+    fun normalizePhone(raw: String): String? {
+        var t = raw.trim().replace(Regex("[\\s-]"), "")
+        if (t.startsWith("+86")) t = t.substring(3)
+        else if (t.length == 13 && t.startsWith("86")) t = t.substring(2)
+        return if (Regex(PHONE_RE).matches(t)) t else null
+    }
+
+    fun normalizeCode(raw: String): String? {
+        val t = raw.trim()
+        return if (Regex("^\\d{6}$").matches(t)) t else null
+    }
+
+    private fun b64(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
+
+    private fun md5B64(s: String): String =
+        b64(MessageDigest.getInstance("MD5").digest(s.toByteArray(Charsets.UTF_8)))
+
+    private fun hmacSha1B64(key: String, msg: String): String {
+        val mac = Mac.getInstance("HmacSHA1")
+        mac.init(SecretKeySpec(key.toByteArray(Charsets.UTF_8), "HmacSHA1"))
+        return b64(mac.doFinal(msg.toByteArray(Charsets.UTF_8)))
+    }
+
+    private fun accBase(): JSONObject = JSONObject()
+        .put("appid", ACC_APP_ID)
+        .put("modelid", ACC_MODEL_ID)
+        .put("version", ACC_CLIENT_VERSION)
+        .put("devid", ACC_DEVICE_ID)
+        .put("ua", ACC_CLIENT_UA)
+        .put("traceid", UUID.randomUUID().toString().replace("-", ""))
+
+    private fun accPost(path: String, body: String): JSONObject {
+        val date = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("GMT")
+        }.format(Date())
+        val nonce = UUID.randomUUID().toString()
+        val contentMd5 = md5B64(body)
+        val stringToSign = listOf(
+            "POST", path, "", contentMd5, "application/json", date, nonce, "", "",
+        ).joinToString("\n")
+        val sign = hmacSha1B64(ACC_KEY_SECRET, stringToSign)
+        val req = Request.Builder().url(ACC_BASE + path).post(body.toRequestBody(JSON))
+            .addHeader("Authorization", "account $ACC_KEY_ID:$sign")
+            .addHeader("Date", date)
+            .addHeader("Nonce", nonce)
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Content-MD5", contentMd5)
+            .build()
+        client.newCall(req).execute().use { r ->
+            val text = r.body?.string() ?: ""
+            val doc = try { JSONObject(text.trim()) } catch (e: Exception) {
+                throw IllegalStateException("登录网关返回非 JSON（HTTP ${r.code}）")
+            }
+            return doc
+        }
+    }
+
+    private fun accMsg(doc: JSONObject): String =
+        doc.optString("desc").ifBlank { doc.optString("message") }
+            .ifBlank { doc.opt("code")?.toString().orEmpty() }
+
+    /** 发送短信验证码，返回 msgid（登录提交时要原样带回）。 */
+    suspend fun sendSmsCode(phoneRaw: String): String = withContext(Dispatchers.IO) {
+        val phone = normalizePhone(phoneRaw)
+            ?: throw IllegalArgumentException("手机号格式不对，需要 11 位中国大陆号码")
+        val param = JSONObject().put("ccode", "86").put("phone", phone).put("expire", 300)
+        val body = JSONObject().put("base", accBase()).put("param", param).toString()
+        val doc = try { accPost(SEND_CODE_PATH, body) } catch (e: Exception) {
+            throw IllegalStateException("发码失败：${e.message ?: e.javaClass.simpleName}")
+        }
+        if (doc.opt("code")?.toString() != ACC_OK) {
+            throw IllegalStateException("发码失败：" + accMsg(doc).ifBlank { "返回异常" })
+        }
+        val data = doc.optJSONObject("data") ?: JSONObject()
+        val msgid = data.optString("msgid").ifBlank { data.optString("msgId") }
+        if (msgid.isBlank()) throw IllegalStateException("验证码已发出，但接口没有返回 msgid")
+        msgid
+    }
+
+    /** 提交短信验证码登录，返回签到用的工作区 session。 */
+    suspend fun loginWithCode(phoneRaw: String, codeRaw: String, msgid: String): String =
+        withContext(Dispatchers.IO) {
+            val phone = normalizePhone(phoneRaw)
+                ?: throw IllegalArgumentException("手机号格式不对，需要 11 位中国大陆号码")
+            val code = normalizeCode(codeRaw)
+                ?: throw IllegalArgumentException("验证码格式不对，需要 6 位数字")
+            val param = JSONObject()
+                .put("ccode", "86").put("phone", phone)
+                .put("mcode", code).put("msgid", msgid)
+                .put("expire", 14 * 24 * 3600)
+            val body = JSONObject().put("base", accBase()).put("param", param).toString()
+            val doc = try { accPost(LOGIN_PATH, body) } catch (e: Exception) {
+                throw IllegalStateException("登录失败：${e.message ?: e.javaClass.simpleName}")
+            }
+            if (doc.opt("code")?.toString() != ACC_OK) {
+                throw IllegalStateException("登录失败：" + accMsg(doc).ifBlank { "返回异常" })
+            }
+            val data = doc.optJSONObject("data") ?: JSONObject()
+            val session = data.optString("session").trim()
+            if (session.isBlank()) throw IllegalStateException("登录成功但响应缺少 session")
+            session
+        }
 
     private fun beijingToday(): String {
         val f = SimpleDateFormat("yyyy-MM-dd", Locale.US)

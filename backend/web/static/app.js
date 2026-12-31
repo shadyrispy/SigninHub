@@ -81,8 +81,8 @@
    */
   const CRED_UI = {
     autoclaw: {
-      mode: "AutoClaw 直连", field: "token", label: "access token（桌面客户端复制）",
-      ph: "桌面端登录后复制的 Bearer token；AutoClaw 没有网页端",
+      mode: "AutoClaw 直连", field: "token", label: "access token（短信登录或桌面端）",
+      ph: "手机验证码登录拿到的 access token，或桌面端登录后复制的 Bearer token",
       hint: "桌面端复制 access token 填到下面（手机端采集不到）",
       ok: "签到卡直连 · 桌面端 2.6 连续签到 · 失效后需重新登录",
       dead: "token 形态不对（太短或含空格）· 请重新从桌面端复制",
@@ -95,9 +95,9 @@
       dead: "token 形态不对（太短或含空格）· 请重新从桌面端复制",
     },
     loomy: {
-      mode: "Loomy 直连", field: "token", label: "session token（JWT）",
-      ph: "登录 loomy.xunfei.cn 后，F12 → Application → Local Storage → 找 eyJ… 整段复制",
-      hint: "点「登录 Loomy」在站内登录一次即可自动读取 token",
+      mode: "Loomy 直连", field: "token", label: "session（短信登录拿到的那串）",
+      ph: "手机验证码登录拿到的 session，或上游 loomy_login.py 输出的 session；不是网页 Cookie",
+      hint: "点「登录 Loomy」用手机号 + 验证码登录（网页登录拿不到这个 session）",
       ok: "工作区接口直连 · 签后回读 businessDate · 失效后需重新登录",
       dead: "token 形态不对（太短或含空格）· 请重新登录一次",
     },
@@ -2055,11 +2055,11 @@
     wpscomate: "电脑端请浏览器登录 comate.wps.cn，F12 → Application → Cookies → https://comate.wps.cn → 复制整串 Cookie 粘到下面（手机端点「登录主账号」自动采集更省事）",
     wpslingxi: "电脑端请浏览器登录 lingxi.wps.cn，F12 → Application → Cookies → https://lingxi.wps.cn → 复制整串 Cookie 粘到下面（手机端点「登录主账号」自动采集更省事）",
     mobook: "电脑端请浏览器登录 mobook.me，F12 → Application → Local Storage → 找形如 eyJ… 的 JWT 粘到下面（手机端点「登录主账号」会自动读取）",
-    autoclaw: "AutoClaw 没有网页端：请打开桌面客户端登录后，把 access token 粘到下面",
+    autoclaw: "手机端点「登录主账号」用手机号 + 验证码登录；也可从桌面客户端复制 access token 粘到下面",
     autoclaw_intl: "AutoClaw 国际版同样只有桌面客户端：把 autoglm.ai 那套账号的 access token 粘到下面",
-    loomy: "电脑端请浏览器登录 loomy.xunfei.cn，F12 → Application → Local Storage → 找 eyJ… 的 token 粘到下面（手机端点「登录主账号」会自动读取）",
+    loomy: "手机端点「登录主账号」用手机号 + 验证码登录（网页登录拿不到签到用的 session）；也可粘贴上游 loomy_login.py 输出的 session",
     kuku: "电脑端请浏览器登录 kuku.baidu.com，F12 → Application → Cookies → 整行复制粘到下面（手机端点「登录库库 AI」会自动采集；建议带上 PTOKEN）",
-    raccoon: "电脑端请浏览器登录小浣熊工作台，F12 → Application → Local Storage → 找 eyJ… 的 token 粘到下面（手机端点「登录主账号」会自动读取）",
+    raccoon: "手机端点「登录主账号」走小浣熊授权登录自动换取 token；也可从请求头 authorization 或桌面 auth.json 复制访问 token 粘到下面",
     monkeycode: "电脑端请浏览器登录 monkeycode-ai.com/console，F12 → Application → Cookies → 整行复制粘到下面（手机端点「登录 MonkeyCode」会自动采集）",
     monkeycode_intl: "国际版同理，域名换 monkeycode-ai.net；只粘 monkeycode_ai_session 的值也可以",
     trustoken: "电脑端请浏览器登录 www.trustoken.cn → 控制台「令牌」页新建或复制 sk- 令牌，粘到下面（手机端点「登录主账号」会自动采集）",
@@ -4505,8 +4505,8 @@
       key: "autoclaw",
       title: "AutoClaw",
       rows: [
-        'AutoClaw 没有网页端：先在桌面客户端登录，再把 access token 粘到配置卡里。',
-        '国内版与「AutoClaw 国际版」是两套账号，别填串了；失效后重新从桌面端复制。',
+        '点<span class="sh-ok">绿色按钮</span>「登录主账号」用手机号 + 验证码登录（与上游脚本同一套接口）；也可从桌面客户端复制 access token。',
+        '国内版与「AutoClaw 国际版」是两套账号，别填串了；国际版目前仍从桌面端复制。',
       ],
     },
     {
@@ -4521,7 +4521,7 @@
       key: "loomy",
       title: "Loomy",
       rows: [
-        '点<span class="sh-ok">绿色按钮</span>「登录主账号」，在讯飞工作区登录一次，页面会自动读取 session token。',
+        '点<span class="sh-ok">绿色按钮</span>「登录主账号」，用手机号 + 验证码登录（与上游 loomy_login.py 同一套接口），拿到工作区 session。',
         '判据是每日签到接口回读 businessDate；新手任务需要自报完成进度，这里不做。',
       ],
     },

@@ -2678,7 +2678,9 @@
         };
       }
       try {
-        await api("/api/config", { method: "POST", body: JSON.stringify({ providers: { [key]: bodyObj } }) });
+        const saveRes = await api("/api/config", { method: "POST", body: JSON.stringify({ providers: { [key]: bodyObj } }) });
+        // 本地 /api/config 固定 HTTP 200，失败靠 ok:false + error 表达；不查就会误报「已保存」
+        if (saveRes && saveRes.ok === false) throw new Error(saveRes.error || "凭据校验未通过，未保存");
         toast(LABELS[key] + " 配置已保存");
         // 用户 m14001：配置保存成功后，签到页的卡片要能直接看到积分。
         // 只 loadAll() 是不够的 —— /api/status 的 total_points 来自「当天签到记录」，

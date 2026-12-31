@@ -719,6 +719,22 @@ class LocalApi(private val ctx: Context) {
         else -> MoBookCheckin.run(cred)
     }
 
+    /** 只读探测：配置卡保存新凭据前的强制校验（与 [credHasSession] 同一口径）。 */
+    private suspend fun credProbe(key: String, cred: String): JSONObject = when (key) {
+        "wpscomate" -> WpsComateCheckin.probe(cred)
+        "wpslingxi" -> WpsLingxiCheckin.probe(cred)
+        "mobook" -> MoBookCheckin.probe(cred)
+        "autoclaw" -> AutoClawCheckin.probe(cred, intl = false)
+        "autoclaw_intl" -> AutoClawCheckin.probe(cred, intl = true)
+        "loomy" -> LoomyCheckin.probe(cred)
+        "kuku" -> KukuCheckin.probe(cred)
+        "raccoon" -> RaccoonCheckin.probe(cred)
+        "monkeycode" -> MonkeyCodeCheckin.probe(cred, intl = false)
+        "monkeycode_intl" -> MonkeyCodeCheckin.probe(cred, intl = true)
+        "trustoken" -> TrustokenCheckin.probe(cred)
+        else -> JSONObject().put("ok", true)
+    }
+
     /**
      * 合并视图：主账号排第一，其后是账号库里凭据不同的账号。
      *
@@ -1823,6 +1839,27 @@ class LocalApi(private val ctx: Context) {
                 // 改个 webhook 地址（不动密钥框），空串就会把磁盘上完好的密文覆盖掉。
                 secretLost = cur.secretLost,
             ))
+        }
+
+        // 身份闭环（AGENTS.md §2-0）：配置卡新填/改填的凭据必须过 hasSession + 只读 probe
+        // 才允许落库，杜绝把别家/无效长串直接粘进设置页。只校验「本次变更」的字段：
+        // 旧凭据已过期时，用户改定时/通知设置不该被拦。
+        for (ck in CRED_PROVIDERS) {
+            val old = credMainOf(ck, s)
+            val now = credMainOf(ck, ns)
+            if (now.isBlank() || now == old) continue
+            if (!credHasSession(ck, now)) {
+                return JSONObject().put("ok", false)
+                    .put("error", "${credLabel(ck)} 凭据形态不对（${credShapeHint(ck)}），未保存")
+                    .toString()
+            }
+            val pr = runBlocking { credProbe(ck, now) }
+            if (!pr.optBoolean("ok", false)) {
+                return JSONObject().put("ok", false)
+                    .put("error", "${credLabel(ck)} 凭据校验未通过：" +
+                        pr.optString("message", "服务端不认这份凭据") + "（未保存）")
+                    .toString()
+            }
         }
 
         runBlocking { SettingsStore.save(ctx, ns) }

@@ -186,6 +186,9 @@
       `isTrustedOrigin()` 域白名单外，回调归属也必须匹配当前 provider
 - [ ] `pasteFallback()`：新 provider 登记 `CRED_PASTE_UI` 并走 `commitVerifiedCred`，
       按当前 provider 落库；**禁止 `else -> saveWb(...)`**，未知服务一律不保存
+- [ ] `LocalApi.saveConfig()`：配置卡新填/改填的凭据同样过 `credHasSession` + `credProbe`
+      才落库（只校验本次变更字段，避免旧凭据过期挡住改定时/通知）；失败返回 `ok:false + error`，
+      前端 `app.js` 必须检查 `saveRes.ok === false` 再提示「已保存」
 - [ ] 自动采集、手动粘贴两处落库回执（Toast / 状态栏）必须带 provider 名；
       `EXTRA_TO_LIST` 决定落主账号还是账号库，两条通道绝不串
 - [ ] 静态自检：`grep -nE 'else -> wbDumpJs|else -> saveWb|\?: P_WB|else -> wbOauthFlow' LoginWebActivity.kt`
@@ -227,6 +230,7 @@
 - [ ] `kicker` / `subtitle` / `loginProvider` / `emptyHint` / `rows()` / `manualAdd()`
       / `checkOne` / `checkAll` / `rename` / `autoNameOf` / `confirmDelete` / `checkCredOne` 全覆盖
 - [ ] `manualAdd()` 也走 `verifyCredForManual`：**hasSession + 只读 probe 强制校验**后才 upsert
+- [ ] 四条凭据入口（站内采集 / 顶栏粘贴 / 多账号手动添加 / 配置卡保存）全部强制 probe，无一例外
 
 **F. 前端（`backend/web/static/app.js` + `index.html`）**
 - [ ] `LABELS` / `CRED_UI` / `EMOJI` / `LOGIN_PROVIDERS` / `PC_LOGIN_HINT` / `GUIDE` /

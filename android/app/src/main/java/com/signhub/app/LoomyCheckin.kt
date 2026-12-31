@@ -49,6 +49,8 @@ import javax.crypto.spec.SecretKeySpec
 object LoomyCheckin {
     private const val KEY = "loomy"
     private val JSON = "application/json; charset=utf-8".toMediaType()
+    /** Loomy 登录网关签名串写死了 `application/json`；带 charset 的 Content-Type 会让 HMAC 校验失败。 */
+    private val ACC_JSON = "application/json".toMediaType()
 
     private const val HOST = "https://loomy.xunfei.cn"
     private const val SUMMARY_PATH = "/api/workspace/auth/points-summary"
@@ -133,7 +135,7 @@ object LoomyCheckin {
             "POST", path, "", contentMd5, "application/json", date, nonce, "", "",
         ).joinToString("\n")
         val sign = hmacSha1B64(ACC_KEY_SECRET, stringToSign)
-        val req = Request.Builder().url(ACC_BASE + path).post(body.toRequestBody(JSON))
+        val req = Request.Builder().url(ACC_BASE + path).post(body.toRequestBody(ACC_JSON))
             .addHeader("Authorization", "account $ACC_KEY_ID:$sign")
             .addHeader("Date", date)
             .addHeader("Nonce", nonce)

@@ -3317,9 +3317,10 @@ class LocalApi(private val ctx: Context) {
             return toJson(r0, day).toString()
         }
 
-        // 凭据型三家：单卡签到 = 这家全部账号各签一次（与 checkinAll 同口径），
-        // 结果按家汇总成一行。
-        if (key == "wpscomate" || key == "wpslingxi" || key == "mobook") {
+        // 凭据型供应商：单卡签到 = 这家全部账号各签一次（与 checkinAll 同口径），
+        // 结果按家汇总成一行。必须用 CRED_PROVIDERS 全量判断，不能只列首批三家，
+        // 否则后接的 provider 会掉进最后那个只认 workbuddy 的 when 里报「未知服务」。
+        if (key in CRED_PROVIDERS) {
             val accs = credList(key, s)
             if (!isReady(key, s)) {
                 return toJson(CheckinResult(key, "fail", credHint(key), ""), day).toString()

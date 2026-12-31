@@ -32,6 +32,14 @@ import java.util.concurrent.TimeUnit
  *   · `X-Requested-With: XMLHttpRequest` + `Origin` / `Referer` 必须是
  *     `https://console.bce.baidu.com`（网关按 Referer 判来源）。
  *
+ * ## 2026-12-22 起新增版本门禁（必须带，否则写签到回 410105）
+ *
+ * 官方活动开始校验客户端版本：每个请求都要带
+ * `dumate-version: <客户端版本>` 与 `X-Dumate-Client-Type: desktop`。
+ * 缺头或版本过低时 `loginBonus` 返回 `code=410105`，看起来像「签到失败」，
+ * 实际是「客户端太旧」。与 L0NE-6 `dumate_daily.py` 的 DEFAULT_CLIENT_VERSION 对齐
+ * （1.0.103）；上游抬版本号时只改这里的 [CLIENT_VERSION] 一处。
+ *
  * 未认证时的表现很有欺骗性：HTTP **200**，但 body 是登录页 HTML，或者
  * `{"success":false,"message":{"redirect":"https://login.bce.baidu.com?..."}}`。
  * 所以判据必须是「body 能解析成 JSON **且** success 为真」，不能只看状态码。
@@ -64,6 +72,14 @@ object DumateCheckin {
     private const val P_CLAIM = "/api/dumate/points/loginBonus"
 
     private const val CSRF_COOKIE = "bce-user-info"
+
+    /**
+     * 官方桌面端版本号（`dumate-version` 头）。
+     *
+     * 2026-12-22 起上游按这个头做门禁，低于官方当前版本写签到直接回 410105。
+     * 取值对齐 L0NE-6 `dumate_daily.py` 的 DEFAULT_CLIENT_VERSION；上游抬版本时改这一处。
+     */
+    private const val CLIENT_VERSION = "1.0.103"
 
     private val JSON = "application/json; charset=utf-8".toMediaType()
 
@@ -145,6 +161,9 @@ object DumateCheckin {
         "Referer" to "$HOST/",
         "Cookie" to cookie,
         "csrftoken" to csrfOf(cookie),
+        // 2026-12-22 起的版本门禁：少这两个头，写签到回 410105（见类注释）
+        "dumate-version" to CLIENT_VERSION,
+        "X-Dumate-Client-Type" to "desktop",
     )
 
     private fun get(url: String, h: Map<String, String>): Pair<Int, String> {
@@ -200,6 +219,22 @@ object DumateCheckin {
             return Triple(null, "登录态已失效：请重新登录百度智能云", true)
         }
         return Triple(doc, "", false)
+    }
+
+    /** 上游业务码：`code` 可能在顶层，也可能塞在 `message.code` 里（百度两种都出现过）。 */
+    private fun bizCode(o: JSONObject?): String {
+        if (o == null) return ""
+        when (val c = o.opt("code")) {
+            is Number -> return c.toString()
+            is String -> if (c.isNotBlank()) return c
+            else -> {}
+        }
+        val m = o.optJSONObject("message") ?: return ""
+        return when (val c = m.opt("code")) {
+            is Number -> c.toString()
+            is String -> c
+            else -> ""
+        }
     }
 
     /** `result` 里的数值字段；`true`/`false` 一律不当数字（见类注释）。 */
@@ -262,6 +297,14 @@ object DumateCheckin {
                 return@withContext CheckinResult("qianfan", "fail", cerr, authFailed = cAuth)
             }
             if (!claim.optBoolean("success", false)) {
+                // 410105 = 客户端版本太低（2026-12-22 起的版本门禁）：单独翻译，
+                // 否则用户看到「领取失败：xxx」会以为是账号问题，去反复重登。
+                if (bizCode(claim) == "410105") {
+                    return@withContext CheckinResult(
+                        "qianfan", "fail",
+                        "官方活动要求更高的客户端版本（410105）：当前按桌面端 $CLIENT_VERSION 上报，" +
+                            "上游抬版本后需要同步这个值", "")
+                }
                 val m = claim.opt("message")
                 val txt = when (m) {
                     is String -> m

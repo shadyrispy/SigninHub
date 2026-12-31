@@ -59,6 +59,9 @@
     doubao: "豆包",
     zhipu: "智谱清言",
     qianfan: "百度千帆",
+    wpscomate: "WPS Comate",
+    wpslingxi: "WPS 灵犀",
+    mobook: "墨宝",
   };
   /* 真实 LOGO（从本机 App 资源提取，见 backend/web/static/logos/） */
   const LOGOS = {
@@ -84,6 +87,7 @@
   const EMOJI = {
     workbuddy: "🧩", traesolo: "🚀", qoder: "🅠", minimax: "◈", huawei: "☁", doubao: "🫘",
     zhipu: "✦", qianfan: "🅑",
+    wpscomate: "🅦", wpslingxi: "🅛", mobook: "🅜",
   };
   function hasLogo(key) { return !!LOGOS[key]; }
   function iconHTML(key) {
@@ -387,7 +391,9 @@
         : (p.mode === "wb" || p.mode === "trae"
            || p.mode === "qoder" || p.mode === "minimax"
            || p.mode === "huawei" || p.mode === "doubao"
-           || p.mode === "zhipu" || p.mode === "qianfan" ? "直连" : "接口");
+           || p.mode === "zhipu" || p.mode === "qianfan"
+           || p.mode === "wpscomate" || p.mode === "wpslingxi"
+           || p.mode === "mobook" ? "直连" : "接口");
         const badge = disabled
           ? `<span class="svc-tag">已禁用</span>`
           : (p.ready ? `<span class="svc-tag">${modeText}</span>`
@@ -1865,7 +1871,8 @@
      Trae/Qoder/MiniMax 只有网页端零散的 ghost-btn，四张卡长得都不一样。
      现在统一由这里渲染，样式走 app.css 的 .lg-row / .lg-main / .lg-multi，
      Android 侧那两个注入函数不再创建按钮（只保留给旧缓存页面兜底）。 */
-  const LOGIN_PROVIDERS = ["workbuddy", "traesolo", "qoder", "minimax", "huawei", "doubao", "zhipu", "qianfan"];
+  const LOGIN_PROVIDERS = ["workbuddy", "traesolo", "qoder", "minimax", "huawei", "doubao", "zhipu", "qianfan",
+    "wpscomate", "wpslingxi", "mobook"];
 
   function loginBlockHTML(key) {
     if (LOGIN_PROVIDERS.indexOf(key) < 0) return "";
@@ -1884,8 +1891,10 @@
     // 换号就是新增一条，不再是覆盖。
     //
     // 智谱清言 / 百度千帆是单账号 provider（多账号列表 MultiAccountsActivity 只认
-    // traesolo / qoder / minimax，其余一律落 else 分支当 MiniMax 处理 —— 那正是
-    // workbuddy 曾经踩过的 bug），所以这里**不给**它们渲染「多账号管理」按钮。
+    // traesolo / qoder / minimax / huawei / wpscomate / wpslingxi / mobook，其余一律落
+    // else 分支当 MiniMax 处理 —— 那正是 workbuddy 曾经踩过的 bug），所以这里
+    // **不给**它们渲染「多账号管理」按钮。
+    // WPS Comate / WPS 灵犀 / 墨宝 三家已接凭据型多账号（CredAccountStore），故不再列在此处。
     const singleOnly = key === "zhipu" || key === "qianfan";
     const multiBtn = singleOnly ? "" : `<button class="lg-multi" type="button" data-lg-act="multi">
         <span class="lg-ico">${iconHTML(key)}</span>
@@ -1965,6 +1974,9 @@
     doubao: "电脑端请浏览器登录 www.doubao.com，F12 → Network → 任一带 sessionid 的请求 → 复制整条 Cookie 粘到下面（手机端点「登录豆包」自动采集更省事）",
     zhipu: "电脑端请浏览器登录 chatglm.cn，F12 → Application → Cookies → 复制整串 Cookie 粘到下面（手机端点「登录主账号」自动采集更省事）",
     qianfan: "电脑端请浏览器登录 console.bce.baidu.com，F12 → Application → Cookies → 复制整串 Cookie 粘到下面（手机端点「登录主账号」自动采集更省事）",
+    wpscomate: "电脑端请浏览器登录 comate.wps.cn，F12 → Application → Cookies → https://comate.wps.cn → 复制整串 Cookie 粘到下面（手机端点「登录主账号」自动采集更省事）",
+    wpslingxi: "电脑端请浏览器登录 lingxi.wps.cn，F12 → Application → Cookies → https://lingxi.wps.cn → 复制整串 Cookie 粘到下面（手机端点「登录主账号」自动采集更省事）",
+    mobook: "电脑端请浏览器登录 mobook.me，F12 → Application → Local Storage → 找形如 eyJ… 的 JWT 粘到下面（手机端点「登录主账号」会自动读取）",
   };
 
   /**
@@ -2143,6 +2155,9 @@
       const dbc = p.doubao || {};
       const zpc = p.zhipu || {};
       const qfc = p.qianfan || {};
+      const wcc = p.wpscomate || {};
+      const lxc = p.wpslingxi || {};
+      const mbc = p.mobook || {};
       const ready = !!info.ready;
       const enabled = p.enabled !== false;
       const badge = !enabled ? `<span class="pv-badge off">已禁用</span>`
@@ -2173,6 +2188,9 @@
               : key === "doubao" ? `<button data-mode="doubao" class="${mode === "doubao" ? "on" : ""}">豆包直连</button>`
               : key === "zhipu" ? `<button data-mode="zhipu" class="${mode === "zhipu" ? "on" : ""}">智谱直连</button>`
               : key === "qianfan" ? `<button data-mode="qianfan" class="${mode === "qianfan" ? "on" : ""}">千帆直连</button>`
+              : key === "wpscomate" ? `<button data-mode="wpscomate" class="${mode === "wpscomate" ? "on" : ""}">Comate 直连</button>`
+              : key === "wpslingxi" ? `<button data-mode="wpslingxi" class="${mode === "wpslingxi" ? "on" : ""}">灵犀直连</button>`
+              : key === "mobook" ? `<button data-mode="mobook" class="${mode === "mobook" ? "on" : ""}">墨宝直连</button>`
               : `<button data-mode="http" class="${mode === "http" ? "on" : ""}">接口模式</button>
             <button data-mode="browser" class="${mode === "browser" ? "on" : ""}">浏览器模式</button>
             ${key === "workbuddy" ? `<button data-mode="wb" class="${mode === "wb" ? "on" : ""}">WB 直连</button>` : ""}
@@ -2274,6 +2292,16 @@
           ${key === "qianfan" ? `<div class="pv-qf" ${mode === "qianfan" ? "" : "hidden"}>
             <label class="field">整串 Cookie<textarea class="f-qf-cookie" rows="4" placeholder="登录 console.bce.baidu.com 后，F12 → Application → Cookies → https://console.bce.baidu.com → 全选复制成 name=value; name=value；手机端点上面的「登录主账号」会自动采集">${escapeHtml(qfc.cookie || "")}</textarea></label>
           </div>` : ""}
+          ${key === "wpscomate" ? `<div class="pv-wc" ${mode === "wpscomate" ? "" : "hidden"}>
+            <label class="field">整串 Cookie<textarea class="f-wc-cookie" rows="4" placeholder="登录 comate.wps.cn 后，F12 → Application → Cookies → https://comate.wps.cn → 全选复制成 name=value; name=value；手机端点上面的「登录主账号」会自动采集">${escapeHtml(wcc.cookie || "")}</textarea></label>
+          </div>` : ""}
+          ${key === "wpslingxi" ? `<div class="pv-lx" ${mode === "wpslingxi" ? "" : "hidden"}>
+            <label class="field">整串 Cookie<textarea class="f-lx-cookie" rows="4" placeholder="登录 lingxi.wps.cn 后，F12 → Application → Cookies → https://lingxi.wps.cn → 全选复制成 name=value; name=value；手机端点上面的「登录主账号」会自动采集">${escapeHtml(lxc.cookie || "")}</textarea></label>
+          </div>` : ""}
+          ${key === "mobook" ? `<div class="pv-mb" ${mode === "mobook" ? "" : "hidden"}>
+            <label class="field">token（JWT）<textarea class="f-mb-token" rows="4" placeholder="登录 mobook.me 后，F12 → Application → Local Storage → 找形如 eyJ… 的 JWT 整段复制；手机端点上面的「登录主账号」会自动读取，读不到再手填">${escapeHtml(mbc.token || "")}</textarea></label>
+            <p class="muted small" style="margin:0 0 4px">墨宝不需要 Cookie：这个 JWT 同时当 authorization 与 session_id，userId/appId 也从它里面解。</p>
+          </div>` : ""}
           <div class="pv-result ${(state.lastTest[key] || {}).cls || ""}" ${state.lastTest[key] ? "" : "hidden"}>${(state.lastTest[key] || {}).html || ""}</div>
           <div class="pv-actions">
             <button class="ghost-btn pv-test">测试签到</button>
@@ -2331,6 +2359,12 @@
         if (zpBox) zpBox.hidden = mode !== "zhipu";
         const qfBox = $(".pv-qf", card);
         if (qfBox) qfBox.hidden = mode !== "qianfan";
+        const wcBox = $(".pv-wc", card);
+        if (wcBox) wcBox.hidden = mode !== "wpscomate";
+        const lxBox = $(".pv-lx", card);
+        if (lxBox) lxBox.hidden = mode !== "wpslingxi";
+        const mbBox = $(".pv-mb", card);
+        if (mbBox) mbBox.hidden = mode !== "mobook";
       });
     });
     const curlBtn = $(".f-curlparse", card);
@@ -2515,6 +2549,21 @@
           cookie: $(".f-qf-cookie", card).value.trim(),
           proxy: "",
         };
+      } else if (mode === "wpscomate") {
+        bodyObj.wpscomate = {
+          cookie: $(".f-wc-cookie", card).value.trim(),
+          proxy: "",
+        };
+      } else if (mode === "wpslingxi") {
+        bodyObj.wpslingxi = {
+          cookie: $(".f-lx-cookie", card).value.trim(),
+          proxy: "",
+        };
+      } else if (mode === "mobook") {
+        bodyObj.mobook = {
+          token: $(".f-mb-token", card).value.trim(),
+          proxy: "",
+        };
       } else if (mode === "huawei") {
         bodyObj.huawei = {
           cookie: $(".f-hw-cookie", card).value.trim(),
@@ -2618,6 +2667,9 @@
           huawei: [".f-hw-cookie"],
           zhipu: [".f-zp-cookie", ".f-zp-device"],
           qianfan: [".f-qf-cookie"],
+          wpscomate: [".f-wc-cookie"],
+          wpslingxi: [".f-lx-cookie"],
+          mobook: [".f-mb-token"],
         };
         const card2 = $(`.prov-card[data-key="${key}"]`);
         (CRED_FIELDS[key] || []).forEach((sel) => {
@@ -4318,6 +4370,36 @@
       ],
     },
     {
+      key: "wpscomate",
+      title: "WPS Comate",
+      rows: [
+        '点<span class="sh-ok">绿色按钮</span>「登录主账号」。',
+        '网页里用 WPS 账号登录（手机号 + 验证码或扫码）。',
+        '登录成功、回到 comate.wps.cn 后自动采集 Cookie，卡片上出现<span class="sh-ok">「就绪」</span>就成了。',
+        '每天领的是 Comate 签到智点（活动 606 / 任务 1009），领完会回读确认一次。',
+      ],
+    },
+    {
+      key: "wpslingxi",
+      title: "WPS 灵犀",
+      rows: [
+        '点<span class="sh-ok">绿色按钮</span>「登录主账号」。',
+        '网页里用 WPS 账号登录（与 Comate 同一个账号体系，但凭据各存一份）。',
+        '登录成功、回到 lingxi.wps.cn 后自动采集 Cookie，卡片上出现<span class="sh-ok">「就绪」</span>就成了。',
+        '每天领任务中心里的「每日签到」；体验版每月 800 智点会自动查一次，能自动领就领，要过滑块的会在结果里写「需手动领」。',
+      ],
+    },
+    {
+      key: "mobook",
+      title: "墨宝",
+      rows: [
+        '点<span class="sh-ok">绿色按钮</span>「登录主账号」。',
+        '网页里登录 mobook.me，登录完成后软件会去页面存储里找形如 <b>eyJ…</b> 的 token 并保存。',
+        '如果提示「没读到 token」，就在配置卡的 token 框里手填：F12 → Application → Local Storage → 找 eyJ… 的整段。',
+        '签到后软件会回读一次签到状态，确认变成「已签」才算成功。',
+      ],
+    },
+    {
       key: "",
       title: "通用",
       rows: [
@@ -5039,6 +5121,31 @@
       ${ptsHTML("qianfan")}
       <div class="th-sub">${fs}</div></div></div>`;
     }
+
+    // ---- 第一批补齐的三家（WPS Comate / WPS 灵犀 / 墨宝）----
+    // 与千帆同构：凭据只有一份，失效就只能重登，所以副标题直说这一点。
+    [
+      ["wpscomate", "WPS Comate", "cookie", "点「登录 WPS Comate」在站内登录一次即可自动采集 Cookie",
+        "Cookie 直连 · ops 任务 606/1009 · 失效后需重新登录"],
+      ["wpslingxi", "WPS 灵犀", "cookie", "点「登录 WPS 灵犀」在站内登录一次即可自动采集 Cookie",
+        "Cookie 直连 · 含每月体验版 800 智点 · 失效后需重新登录"],
+      ["mobook", "墨宝", "token", "点「登录墨宝」在站内登录一次即可自动读取 token",
+        "JWT 直连 · 签到后回读确认 · 失效后需重新登录"],
+    ].forEach(([key, label, field, hint, okText]) => {
+      if (!hasProv(key)) return;
+      const pv = (s[key] && s[key][key]) || {};
+      const ready = provOf(key).ready === true;
+      let rb = "bad", rl = "未配置", rs = hint;
+      if (ready) {
+        rb = "ok"; rl = "已配置"; rs = okText;
+      } else if (pv[field]) {
+        rb = "warn"; rl = "已失效"; rs = "凭据里没有登录态（wps_sid / userId+appId）· 请重新登录一次";
+      }
+      rows += `<div class="${rowCls(rb === "ok")}" data-key="${key}"><span class="th-ico">${iconHTML(key)}</span><div class="th-main">
+        <div class="th-name">${label} <span class="th-badge ${rb}">${rl}</span></div>
+        ${ptsHTML(key)}
+        <div class="th-sub">${rs}</div></div></div>`;
+    });
 
     box.innerHTML = rows;
     // 未配置的行可点：跳到对应签到配置卡并展开（用户 m14411）

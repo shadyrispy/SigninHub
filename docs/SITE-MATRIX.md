@@ -55,17 +55,18 @@
 | `minimax` | `minimax`（`x-signature` + `yy` 双签名，端上与后端都有） | 完整 |
 | `chatglm` | `zhipu`（`ZhipuCheckin`，本地算 `X-Sign`，含 refresh 续期） | 完整，**比 L0NE-6 的 `chatglm_daily.py` 更全** |
 | `dumate` | `qianfan`（`DumateCheckin`，Cookie + `csrftoken`） | 完整 |
-| `astudio` | `astudio`（`astron-session` / Cookie，桌面 `init-app` + `client-popups`） | 完整 |
-| `loomy` | `loomy`（`loomy_session` token，`first-login` 领每日赠送） | 完整 |
-| `teleagent` | `teleagent`（Cookie `x-token`，v2→v3 双协议） | 完整 |
-| `raccoon` | `raccoon`（`raccoon_token` JWT + 桌面 grant） | 完整 |
 | `doubao` | 见 §3.1 | — |
 
 > SigninHub 独有、L0NE-6 没有的：`traesolo`、华为码道（`huawei`）。这两家不用回来对 L0NE-6。
+>
+> **更正（2026-12-31）**：上表原先还列了 `astudio` / `loomy` / `teleagent` / `raccoon` 四家「完整」，
+> 实际本 fork 的 `android/app/src/main/java/com/signhub/app/` 下**没有任何对应实现**
+> （34 个 `.kt` 里 grep `astudio|loomy|teleagent|raccoon|astron` 零命中），README 里的说法不成立。
+> 这四家已挪到 §3.3 待补候选，详见 `AGENTS.md §6`。
 
 ### 3.3 还没人做（第二批以后，本批不做）
 
-`agentrouter`、`atomcode`、`autoclaw_cn`、`autoclaw_intl`、`baipiao`、`bohrium`、`codar`、`codearts`、`croli`、`deepaicode`、`inkstone`、`kakou`、`kuku`、`meoo`、`mobileclaw`、`modelscope`、`monkeycode`、`newapi`、`officeace`、`quwork`、`sub2api`、`tabbit_cn`、`tabbit_intl`、`trustoken`、`xingchi`、`zcode_cn`、`zcode_intl`。
+`agentrouter`、`astudio`、`atomcode`、`autoclaw_cn`、`autoclaw_intl`、`baipiao`、`bohrium`、`codar`、`codearts`、`croli`、`deepaicode`、`inkstone`、`kakou`、`kuku`、`loomy`、`meoo`、`mobileclaw`、`modelscope`、`monkeycode`、`newapi`、`officeace`、`quwork`、`raccoon`、`sub2api`、`tabbit_cn`、`tabbit_intl`、`teleagent`、`trustoken`、`xingchi`、`zcode_cn`、`zcode_intl`。
 
 补法统一：照 §4.2 的草稿范式（Kotlin 端 + Python 镜像），协议直接读 `l0ne6/<key>_daily.py` 的模块 docstring —— 那批脚本每个都在文件头写了接口、签名、判据。**不要**把 Python 打进 APK，也不要为了复用去引 Chaquopy：SigninHub 的端上路径是纯 Kotlin + OkHttp，这一条不要破。
 

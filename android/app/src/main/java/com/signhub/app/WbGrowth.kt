@@ -36,7 +36,21 @@ object WbGrowth {
 
     private const val CHAT = "https://copilot.tencent.com"
     private const val WEB = "https://www.workbuddy.cn"
-    private const val DESKTOP_UA = "WorkBuddy/5.5.6 WorkBuddy/5.5.6 CLI/2.137.1"
+
+    /**
+     * 桌面端指纹（用户 v2.63 变更：2026-12 起「发现应用」类任务要求电脑端 ≥ 5.12.3）。
+     *
+     * 旧的 5.5.6 / CLI 2.137.1 现在会被判「版本不够」，那批任务永远不记功。
+     * 取值与 L0NE-6 `workbuddy_daily.py` 的 5.12.3 实测指纹一致：
+     *   UA          = WorkBuddy/5.12.3 WorkBuddy/5.12.3 CLI/2.181.0
+     *   commit      = 5.12.3 官方分发包 cli/product.json 的 commit
+     *   releaseDate = 同上的 date（毫秒）
+     * 上游发新版本时，这三个值要一起改（只改一个会被判指纹不一致）。
+     */
+    private const val DESKTOP_VER = "5.12.3"
+    private const val DESKTOP_UA = "WorkBuddy/$DESKTOP_VER WorkBuddy/$DESKTOP_VER CLI/2.181.0"
+    private const val DESKTOP_COMMIT = "ecf7b820832c1ea9d8139651012fe64f67514636"
+    private const val DESKTOP_RELEASE = 1796233767233L
     private const val WEB_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36"
 
@@ -192,9 +206,22 @@ object WbGrowth {
         val now = System.currentTimeMillis()
         return JSONObject().apply {
             put("extName", "workbuddy-desktop")
+            put("extVersion", DESKTOP_VER)
             put("ideName", "WorkBuddy")
-            put("appVersion", "5.5.6")
-            put("os", "Win32"); put("arch", "x64"); put("osVersion", "10.0")
+            put("ideType", "WorkBuddy")
+            put("ideVersion", DESKTOP_VER)
+            put("appVersion", DESKTOP_VER)
+            // 5.12.3 官方分发包的 commit / releaseDate：上游按这两个值判「是不是真的新版客户端」
+            put("commit", DESKTOP_COMMIT)
+            put("releaseDate", DESKTOP_RELEASE)
+            put("product", "SaaS")
+            put("mode", "CLOUD")
+            put("qimei36", sha36(acc.uid, "qimei"))
+            put("sessionId", sha36(acc.uid, "session"))
+            put("timezone", "Asia/Shanghai")
+            put("os", "Win32"); put("arch", "x64"); put("osVersion", "10.0.28000")
+            put("cpuModel", "11th Gen Intel(R) Core(TM) i5-11320H @ 3.20GHz")
+            put("cpuCores", 8); put("memorySize", 16)
             put("userAgent", DESKTOP_UA)
             put("machineId", sha36(acc.uid, "machine"))
             put("userId", acc.uid)

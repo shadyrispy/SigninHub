@@ -1047,16 +1047,24 @@ object LocalCheckin {
         fun renew(rt: String): Pair<String, String>? {
             if (rt.isBlank()) return null
             return try {
+                // 续期路径按令牌前缀选（L0NE-6 qoder_daily.py 同口径）：
+                // drt- 是桌面的 deviceToken，jrt- 是 jobToken，两者不是同一个端点。
+                val path = if (rt.trim().startsWith("jrt-")) "/api/v1/jobToken/refresh"
+                           else "/api/v1/deviceToken/refresh"
                 val (code, text) = post(
-                    "$base/api/v1/deviceToken/refresh",
+                    "$base$path",
                     mapOf("Content-Type" to "application/json", "Accept" to "application/json",
                           "User-Agent" to "Qoder"),
                     JSONObject().put("refresh_token", rt.trim()).toString(), c)
                 if (code !in 200..299) return null
                 val d = parse(text)
-                val nt = d.optString("device_token").ifBlank { d.optString("token") }
+                val nt = d.optString("device_token")
+                    .ifBlank { d.optString("deviceToken") }
+                    .ifBlank { d.optString("token") }
+                    .ifBlank { d.optString("access_token") }
                 if (nt.isBlank()) null
-                else Pair(nt, d.optString("refresh_token").ifBlank { rt.trim() })
+                else Pair(nt, d.optString("refresh_token")
+                    .ifBlank { d.optString("refreshToken") }.ifBlank { rt.trim() })
             } catch (e: Exception) {
                 null
             }
@@ -1069,7 +1077,7 @@ object LocalCheckin {
                     "qoder", "fail", "refreshToken 续期失败：drt- 可能已失效，请重新登录 Qoder CN 客户端")
             tok = r.first
             // BUGS-v2.63-287 P3-1：新 refresh_token 一旦变了就必须回写，否则下一次
-            // 还在用旧的换 access。上游当前不轮换（AGENTS.md §6），所以这里平时不触发；
+            // 还在用旧的换 access。上游当前不轮换（AGENTS.md §7），所以这里平时不触发；
             // 一旦上游改成轮换，不回写就表现为「某天起天天提示 refreshToken 续期失败」——
             // 静默退化，没有日志线索。用回调而不是改返回值，是为了不动另外几处解构形状。
             if (r.second.isNotBlank() && r.second != refreshToken) {
@@ -1089,6 +1097,20 @@ object LocalCheckin {
             if (machineId.isNotBlank()) h["Cosy-MachineId"] = machineId.trim()
             return h
         }
+
+        /**
+         * 中国版 claim 的「最小鉴权四件套」。
+         *
+         * L0NE-6 qoder_daily.py 实测（v1.1.83）：中国版带全套设备头（Cosy-Version /
+         * MachineOS / MachineId）去 claim 会撞 503 风控；只用这四个头、且**不带 body**
+         * 才稳定。国际版反过来 —— 必须走 [headers]（完整设备头）+ JSON body。
+         */
+        fun claimHeaders(t: String): Map<String, String> = mapOf(
+            "Authorization" to "Bearer " + t,
+            "Cosy-ClientType" to "10",
+            "User-Agent" to "Qoder",
+            "Content-Type" to "application/json",
+        )
 
         fun credits(doc: JSONObject): List<JSONObject> {
             val arr = doc.optJSONArray("campaigns") ?: return emptyList()
@@ -1139,12 +1161,17 @@ object LocalCheckin {
                     sums.first, usedPoints = sums.second)
             }
             var gained = 0
+            var conflicts = 0
             val failed = ArrayList<String>()
             for (cmp in claimable) {
                 val cid = cmp.optString("campaignId")
                 if (cid.isBlank()) continue
-                val (cc, ct) = post(
-                    "$base/sash/api/v1/me/campaigns/$cid/claim", headers(tok), "{}", c)
+                // claim 的请求形态两个区不同（L0NE-6 qoder_daily.py 实测口径）：
+                //  · 中国版：最小鉴权四件套 + **空 body**。带全套设备头会触发 503 风控。
+                //  · 国际版：2026-11 起要求完整设备头 + JSON body，否则回 409 INTERNAL_ERROR。
+                val url = "$base/sash/api/v1/me/campaigns/$cid/claim"
+                val (cc, ct) = if (isIntl) post(url, headers(tok), "{}", c)
+                               else post(url, claimHeaders(tok), "", c)
                 // 只看 HTTP 2xx 不够：业务失败也是 200，body 里带非 0 的 code。
                 // 以前一律当成功，于是「领取失败」被记成「已领 +N 积分」。
                 val body = parse(ct)
@@ -1154,6 +1181,9 @@ object LocalCheckin {
                 if (cc in 200..299 && bizOk) {
                     val amt = body.optJSONObject("benefit")?.optInt("amount", 0) ?: 0
                     gained += if (amt > 0) amt else amountOf(cmp)
+                } else if (cc == 409) {
+                    // 409 = 与上一次 claim 冲突（已领过 / 并发），不是失败，别亮红点
+                    conflicts++
                 } else if (cc in 200..299) {
                     failed.add("$cid:业务失败 code=$bizCode")
                 } else {
@@ -1165,6 +1195,11 @@ object LocalCheckin {
                 CheckinResult(
                     "qoder", "success", "已领取 +$gained Credits · 每日 10:00（UTC+8）刷新",
                     "+$gained", sums.first, usedPoints = sums.second)
+            } else if (failed.isEmpty() && conflicts > 0) {
+                val sums = qoderHeldAndUsed(region, tok, uid, machineId, proxy, refreshToken, onRenewed)
+                CheckinResult(
+                    "qoder", "already", "本期已领取过（上游回 409 冲突）· 每日 10:00（UTC+8）刷新", "",
+                    sums.first, usedPoints = sums.second)
             } else CheckinResult(
                 "qoder", "fail", "领取失败：${failed.joinToString("；").ifBlank { "上游未返回积分" }}")
         } catch (e: Exception) {
@@ -1338,16 +1373,24 @@ object LocalCheckin {
         fun renew(rt: String): Pair<String, String>? {
             if (rt.isBlank()) return null
             return try {
+                // 续期路径按令牌前缀选（L0NE-6 qoder_daily.py 同口径）：
+                // drt- 是桌面的 deviceToken，jrt- 是 jobToken，两者不是同一个端点。
+                val path = if (rt.trim().startsWith("jrt-")) "/api/v1/jobToken/refresh"
+                           else "/api/v1/deviceToken/refresh"
                 val (code, text) = post(
-                    "$base/api/v1/deviceToken/refresh",
+                    "$base$path",
                     mapOf("Content-Type" to "application/json", "Accept" to "application/json",
                           "User-Agent" to "Qoder"),
                     JSONObject().put("refresh_token", rt.trim()).toString(), c)
                 if (code !in 200..299) return null
                 val d = parse(text)
-                val nt = d.optString("device_token").ifBlank { d.optString("token") }
+                val nt = d.optString("device_token")
+                    .ifBlank { d.optString("deviceToken") }
+                    .ifBlank { d.optString("token") }
+                    .ifBlank { d.optString("access_token") }
                 if (nt.isBlank()) null
-                else Pair(nt, d.optString("refresh_token").ifBlank { rt.trim() })
+                else Pair(nt, d.optString("refresh_token")
+                    .ifBlank { d.optString("refreshToken") }.ifBlank { rt.trim() })
             } catch (e: Exception) {
                 null
             }

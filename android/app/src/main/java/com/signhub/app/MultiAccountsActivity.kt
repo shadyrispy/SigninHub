@@ -59,10 +59,13 @@ class MultiAccountsActivity : Activity() {
         const val P_RC = "raccoon"
         const val P_MK = "monkeycode"
         const val P_MK_AI = "monkeycode_intl"
+        /** Trustoken 灵石：凭据是站内签发的 API 令牌（`sk-…`）。 */
+        const val P_TRUST = "trustoken"
 
         /** 所有凭据型 provider：新增一家只加到这里，各 when 用 in CRED_KEYS 收口。 */
         private val CRED_KEYS = listOf(
             P_WC, P_LX, P_MB, P_AC, P_AC_AI, P_LOOMY, P_KUKU, P_RC, P_MK, P_MK_AI,
+            P_TRUST,
         )
     }
 
@@ -100,6 +103,7 @@ class MultiAccountsActivity : Activity() {
         P_RC -> "RACCOON ACCOUNTS"
         P_MK -> "MONKEYCODE ACCOUNTS"
         P_MK_AI -> "MONKEYCODE INTL ACCOUNTS"
+        P_TRUST -> "TRUSTOKEN ACCOUNTS"
         else -> "MINIMAX CODE ACCOUNTS"
     }
     private val subtitle: String get() = when (provider) {
@@ -111,6 +115,7 @@ class MultiAccountsActivity : Activity() {
         P_AC, P_AC_AI -> "桌面端 token · 每账号一条 · 后台遍历"
         P_LOOMY, P_RC -> "站内登录 · 每账号一条 token · 后台遍历"
         P_KUKU, P_MK, P_MK_AI -> "站内登录 · 每账号一份 Cookie · 后台遍历"
+        P_TRUST -> "站内登录 · 每账号一条 API 令牌 · 后台遍历"
         else -> "网页登录 · 每账号独立签到 · 后台遍历"
     }
     private val loginProvider: String get() = when (provider) {
@@ -127,6 +132,7 @@ class MultiAccountsActivity : Activity() {
         P_RC -> LoginWebActivity.P_RC
         P_MK -> LoginWebActivity.P_MK
         P_MK_AI -> LoginWebActivity.P_MK_AI
+        P_TRUST -> LoginWebActivity.P_TRUST
         else -> LoginWebActivity.P_MM
     }
     private val emptyHint: String get() = when (provider) {
@@ -141,6 +147,7 @@ class MultiAccountsActivity : Activity() {
         P_KUKU -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存整站 Cookie（必须含 BDUSS，最好也带 PTOKEN 用于换发业务令牌）；每日定时会在后台遍历所有账号签到。"
         P_RC -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存访问 token；签到判据是积分账单里出现当天的每日发放。"
         P_MK, P_MK_AI -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存会话 Cookie；签到时会本地解一道 PoW 人机校验后再提交。"
+        P_TRUST -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后在「令牌」页新建一个令牌，页面里出现 sk- 串会自动采集；每日定时会在后台遍历所有账号签到。"
         else -> "还没有账号\n\n点上方「＋ 添加账号」用网页登录添加（支持多个）。\n登录后自动保存 mmoat_ 开头的 accessToken；每日定时会在后台遍历所有账号签到。"
     }
 
@@ -512,6 +519,8 @@ class MultiAccountsActivity : Activity() {
                 "浏览器 F12 → Application → Local Storage 里找 eyJ 开头的值，或从请求头 authorization 复制。"
             P_MK, P_MK_AI -> "填 MonkeyCode 的整站 Cookie（含 monkeycode_ai_session）。\n" +
                 "也可以只粘 session 值，本机会自动补成 monkeycode_ai_session=…"
+            P_TRUST -> "填 Trustoken 的 API 令牌（sk- 开头，在站内「令牌」页新建/复制）。\n" +
+                "也可以写成 `令牌|用户ID` 指定 New-Api-User 头；只填令牌也够用。"
             else -> "填 mmoat_ 开头的 accessToken（约 60 个字符）。"
         }
         val f1 = when (provider) {
@@ -526,6 +535,7 @@ class MultiAccountsActivity : Activity() {
             P_KUKU -> "kuku.baidu.com 的整串 Cookie"
             P_RC -> "小浣熊的访问 token"
             P_MK, P_MK_AI -> "MonkeyCode 的整串 Cookie"
+            P_TRUST -> "Trustoken 的 API 令牌"
             else -> "mmoat_ 开头的 accessToken"
         }
         val f2 = when (provider) {
@@ -533,7 +543,7 @@ class MultiAccountsActivity : Activity() {
             P_QD -> "dt- 开头的 accessToken（可选）"
             P_HW -> "备注（可选，留空则显示 Cookie 短码）"
             P_WC, P_LX -> "备注（可选，留空则显示 Cookie 短码）"
-            P_MB, P_AC, P_AC_AI, P_LOOMY, P_RC -> "备注（可选，留空则显示 token 短码）"
+            P_MB, P_AC, P_AC_AI, P_LOOMY, P_RC, P_TRUST -> "备注（可选，留空则显示 token 短码）"
             P_KUKU, P_MK, P_MK_AI -> "备注（可选，留空则显示 Cookie 短码）"
             else -> "user_id（可选）"
         }
@@ -686,7 +696,7 @@ class MultiAccountsActivity : Activity() {
      */
     /** 凭据种类，只用于列表副标题（与 LocalApi.credKind 同口径）。 */
     private fun credKindOf(key: String): String = when (key) {
-        P_MB, P_AC, P_AC_AI, P_LOOMY, P_RC -> "token"
+        P_MB, P_AC, P_AC_AI, P_LOOMY, P_RC, P_TRUST -> "token"
         else -> "Cookie"
     }
 
@@ -715,6 +725,7 @@ class MultiAccountsActivity : Activity() {
                     P_RC -> RaccoonCheckin.run(acc.cred)
                     P_MK -> MonkeyCodeCheckin.run(acc.cred, intl = false)
                     P_MK_AI -> MonkeyCodeCheckin.run(acc.cred, intl = true)
+                    P_TRUST -> TrustokenCheckin.run(acc.cred)
                     else -> CheckinResult(provider, "fail", "未实现的签到源：$provider")
                 }
             }
@@ -993,7 +1004,7 @@ class MultiAccountsActivity : Activity() {
                 P_HW -> HwAccountStore.all(this).firstOrNull { it.id == id }?.let {
                     HwAccountStore.update(this, it.copy(alias = alias)); true
                 } ?: false
-                P_WC, P_LX, P_MB -> credAcc(id)?.let { (st, acc) ->
+                in CRED_KEYS -> credAcc(id)?.let { (st, acc) ->
                     st.update(this, acc.copy(alias = alias)); true
                 } ?: false
                 else -> MmAccountStore.all(this).firstOrNull { it.id == id }?.let {
@@ -1014,7 +1025,7 @@ class MultiAccountsActivity : Activity() {
         P_TRAE -> TraeAccountStore.all(this).firstOrNull { it.id == id }?.copy(alias = "")?.displayName() ?: ""
         P_QD -> QoderAccountStore.all(this).firstOrNull { it.id == id }?.copy(alias = "")?.displayName() ?: ""
         P_HW -> HwAccountStore.all(this).firstOrNull { it.id == id }?.copy(alias = "")?.displayName() ?: ""
-        P_WC, P_LX, P_MB -> CredAccountStore.of(provider)?.all(this)?.firstOrNull { it.id == id }
+        in CRED_KEYS -> CredAccountStore.of(provider)?.all(this)?.firstOrNull { it.id == id }
             ?.copy(alias = "")?.displayName() ?: ""
         else -> MmAccountStore.all(this).firstOrNull { it.id == id }?.copy(alias = "")?.displayName() ?: ""
     }
@@ -1043,7 +1054,7 @@ class MultiAccountsActivity : Activity() {
                     }
                     HwAccountStore.remove(this, id)
                 }
-                P_WC, P_LX, P_MB -> CredAccountStore.of(provider)?.remove(this, id)
+                in CRED_KEYS -> CredAccountStore.of(provider)?.remove(this, id)
                 else -> MmAccountStore.remove(this, id)
             }
             refreshList()

@@ -61,6 +61,7 @@
 | `kuku` | `kuku`（`KukuCheckin`，passport 换发 genflowpro STOKEN） | 签到完整；旧 freepoint 不做 |
 | `raccoon` | `raccoon`（`RaccoonCheckin`，判据是账单当日 `daily_grant`） | 签到完整；滑块每日额外积分需手动 |
 | `monkeycode` / `monkeycode_intl` | `monkeycode` / `monkeycode_intl`（`MonkeyCodeCheckin`，本地解 Cap PoW） | 签到完整；兑换码不做 |
+| `trustoken` | `trustoken`（`TrustokenCheckin`，New API 签到 + 达标任务） | 签到完整；每日 AI 任务不做（不自报进度） |
 
 > SigninHub 独有、L0NE-6 没有的：`traesolo`、华为码道（`huawei`）。这两家不用回来对 L0NE-6。
 >
@@ -71,7 +72,7 @@
 
 ### 3.3 还没人做（第二批以后，本批不做）
 
-`agentrouter`、`astudio`、`atomcode`、`baipiao`、`bohrium`、`codar`、`codearts`、`croli`、`deepaicode`、`inkstone`、`kakou`、`meoo`、`mobileclaw`、`modelscope`、`newapi`、`officeace`、`quwork`、`sub2api`、`tabbit_cn`、`tabbit_intl`、`teleagent`、`trustoken`、`xingchi`、`zcode_cn`、`zcode_intl`。
+`agentrouter`、`astudio`、`atomcode`、`baipiao`、`bohrium`、`codar`、`codearts`、`croli`、`deepaicode`、`inkstone`、`kakou`、`meoo`、`mobileclaw`、`modelscope`、`newapi`、`officeace`、`quwork`、`sub2api`、`tabbit_cn`、`tabbit_intl`、`teleagent`、`xingchi`、`zcode_cn`、`zcode_intl`。
 
 > 2026-12-31 第二批已把 `autoclaw_cn`/`autoclaw_intl`/`loomy`/`kuku`/`raccoon`/`monkeycode`/`monkeycode_intl`
 > 七个脚本接成 provider（见 §3.2），从上面这份候选里划掉了。

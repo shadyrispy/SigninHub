@@ -547,6 +547,7 @@ object CheckinRunner {
         "raccoon" -> "小浣熊"
         "monkeycode" -> "MonkeyCode"
         "monkeycode_intl" -> "MonkeyCode 国际版"
+        "trustoken" -> "Trustoken 灵石"
         else -> key
     }
 
@@ -653,6 +654,7 @@ object CheckinRunner {
             "raccoon" -> s.raccoonToken
             "monkeycode" -> s.monkeycodeCookie
             "monkeycode_intl" -> s.monkeycodeIntlCookie
+            "trustoken" -> s.trustokenToken
             else -> ""
         }
         if (main.isNotBlank()) out.add(CredAccount(id = HistoryStore.DEFAULT_ACCOUNT, cred = main))
@@ -677,6 +679,7 @@ object CheckinRunner {
         "raccoon" -> RaccoonCheckin.run(cred)
         "monkeycode" -> MonkeyCodeCheckin.run(cred, intl = false)
         "monkeycode_intl" -> MonkeyCodeCheckin.run(cred, intl = true)
+        "trustoken" -> TrustokenCheckin.run(cred)
         else -> CheckinResult(key, "fail", "未实现的签到源：$key")
     }
 
@@ -685,6 +688,7 @@ object CheckinRunner {
         "wpscomate", "wpslingxi", "mobook",
         "autoclaw", "autoclaw_intl", "loomy", "kuku", "raccoon",
         "monkeycode", "monkeycode_intl",
+        "trustoken",
     )
 
     // uid 优先（V2.78）：同一个 Trae 账号重新登录会换 token + 新 session，只有 JWT 里的

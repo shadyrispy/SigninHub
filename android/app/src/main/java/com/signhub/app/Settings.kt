@@ -133,6 +133,9 @@ data class AppSettings(
     /** MonkeyCode 国际版（monkeycode-ai.net）会话 Cookie。 */
     val monkeycodeIntlCookie: String = "",
 
+    /** Trustoken（灵石，www.trustoken.cn）的 New API token；可写成 `token|uid` 指定 New-Api-User。 */
+    val trustokenToken: String = "",
+
     /**
      * 有凭据字段解密失败（Keystore 密钥被清 / 换机还原 / 密文损坏）。
      *
@@ -188,6 +191,7 @@ object SettingsStore {
     private val KEY_RACCOON_TOKEN = stringPreferencesKey("raccoon_token")
     private val KEY_MONKEYCODE_COOKIE = stringPreferencesKey("monkeycode_cookie")
     private val KEY_MONKEYCODE_INTL_COOKIE = stringPreferencesKey("monkeycode_intl_cookie")
+    private val KEY_TRUSTOKEN_TOKEN = stringPreferencesKey("trustoken_token")
 
     /**
      * 读设置。
@@ -248,6 +252,7 @@ object SettingsStore {
             raccoonToken = d(p[KEY_RACCOON_TOKEN] ?: ""),
             monkeycodeCookie = d(p[KEY_MONKEYCODE_COOKIE] ?: ""),
             monkeycodeIntlCookie = d(p[KEY_MONKEYCODE_INTL_COOKIE] ?: ""),
+            trustokenToken = d(p[KEY_TRUSTOKEN_TOKEN] ?: ""),
             credsLost = lost,
         )
     }
@@ -318,6 +323,7 @@ object SettingsStore {
             putCred(KEY_RACCOON_TOKEN, s.raccoonToken)
             putCred(KEY_MONKEYCODE_COOKIE, s.monkeycodeCookie)
             putCred(KEY_MONKEYCODE_INTL_COOKIE, s.monkeycodeIntlCookie)
+            putCred(KEY_TRUSTOKEN_TOKEN, s.trustokenToken)
         }
         if (cryptoFailed) {
             // M3：明确告知「这次没存进去」，而不是静默把明文写下去。

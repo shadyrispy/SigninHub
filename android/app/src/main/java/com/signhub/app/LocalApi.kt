@@ -334,6 +334,7 @@ class LocalApi(private val ctx: Context) {
             "raccoon" to "raccoon",
             "monkeycode" to "monkeycode",
             "monkeycode_intl" to "monkeycode_intl",
+            "trustoken" to "trustoken",
         )
         // 豆包 V2.75 起搁置（DoubaoWebCheckin.ENABLED=false）：兜底配置里也不列，
         // 否则电脑端/前端会多出一张点了就报错的空卡片。
@@ -629,6 +630,7 @@ class LocalApi(private val ctx: Context) {
         "wpscomate", "wpslingxi", "mobook",
         "autoclaw", "autoclaw_intl", "loomy", "kuku", "raccoon",
         "monkeycode", "monkeycode_intl",
+        "trustoken",
     )
 
     /** 「这份凭据为什么不算登录态」的结构提示，只用于文案。 */
@@ -640,6 +642,7 @@ class LocalApi(private val ctx: Context) {
         "kuku" -> "库库看 BDUSS / PTOKEN"
         "raccoon" -> "小浣熊看 Bearer token"
         "monkeycode", "monkeycode_intl" -> "MonkeyCode 看会话 Cookie"
+        "trustoken" -> "Trustoken 看 New API 令牌（sk- 开头）"
         else -> "请重新登录一次"
     }
 
@@ -655,12 +658,13 @@ class LocalApi(private val ctx: Context) {
         "raccoon" -> s.raccoonToken
         "monkeycode" -> s.monkeycodeCookie
         "monkeycode_intl" -> s.monkeycodeIntlCookie
+        "trustoken" -> s.trustokenToken
         else -> ""
     }
 
     /** 凭据的名称，只用于文案。 */
     private fun credKind(key: String): String = when (key) {
-        "mobook", "autoclaw", "autoclaw_intl", "loomy", "raccoon" -> "token"
+        "mobook", "autoclaw", "autoclaw_intl", "loomy", "raccoon", "trustoken" -> "token"
         else -> "Cookie"
     }
 
@@ -676,6 +680,7 @@ class LocalApi(private val ctx: Context) {
         "raccoon" -> "小浣熊"
         "monkeycode" -> "MonkeyCode"
         "monkeycode_intl" -> "MonkeyCode 国际版"
+        "trustoken" -> "Trustoken 灵石"
         else -> key
     }
 
@@ -695,6 +700,7 @@ class LocalApi(private val ctx: Context) {
         "raccoon" -> RaccoonCheckin.hasSession(cred)
         "monkeycode" -> MonkeyCodeCheckin.hasSession(cred)
         "monkeycode_intl" -> MonkeyCodeCheckin.hasSession(cred)
+        "trustoken" -> TrustokenCheckin.hasSession(cred)
         else -> false
     }
 
@@ -709,6 +715,7 @@ class LocalApi(private val ctx: Context) {
         "raccoon" -> RaccoonCheckin.run(cred)
         "monkeycode" -> MonkeyCodeCheckin.run(cred, intl = false)
         "monkeycode_intl" -> MonkeyCodeCheckin.run(cred, intl = true)
+        "trustoken" -> TrustokenCheckin.run(cred)
         else -> MoBookCheckin.run(cred)
     }
 
@@ -1025,6 +1032,7 @@ class LocalApi(private val ctx: Context) {
             Triple("raccoon", "小浣熊", "raccoon-work"),
             Triple("monkeycode", "MonkeyCode", "monkeycode-ai.com"),
             Triple("monkeycode_intl", "MonkeyCode 国际版", "monkeycode-ai.net"),
+            Triple("trustoken", "Trustoken 灵石", "www.trustoken.cn"),
         ).forEach { (pk, plabel, phost) ->
             val accs = credList(pk, s)
             val ok = accs.any { credHasSession(pk, it.cred) }
@@ -1616,6 +1624,7 @@ class LocalApi(private val ctx: Context) {
             "raccoon" to "raccoon",
             "monkeycode" to "monkeycode",
             "monkeycode_intl" to "monkeycode_intl",
+            "trustoken" to "trustoken",
         ).forEach { (pk, mode) ->
             providers.put(pk, JSONObject().apply {
                 put("enabled", true)
@@ -1782,6 +1791,9 @@ class LocalApi(private val ctx: Context) {
             ps.optJSONObject("monkeycode_intl")?.optJSONObject("monkeycode_intl")?.let { o2 ->
                 ns = ns.copy(monkeycodeIntlCookie = pickCred(o2, "cookie", ns.monkeycodeIntlCookie))
             }
+            ps.optJSONObject("trustoken")?.optJSONObject("trustoken")?.let { o2 ->
+                ns = ns.copy(trustokenToken = pickCred(o2, "token", ns.trustokenToken))
+            }
         }
 
         o.optJSONObject("scheduler")?.let { sc ->
@@ -1918,6 +1930,10 @@ class LocalApi(private val ctx: Context) {
             "monkeycode_intl" -> {
                 if (had(s.monkeycodeIntlCookie)) cleared.add("monkeycode_intl.cookie")
                 ns = ns.copy(monkeycodeIntlCookie = "")
+            }
+            "trustoken" -> {
+                if (had(s.trustokenToken)) cleared.add("trustoken.token")
+                ns = ns.copy(trustokenToken = "")
             }
             else -> return """{"ok":false,"error":"unknown provider:$key"}"""
         }
@@ -2161,7 +2177,7 @@ class LocalApi(private val ctx: Context) {
                 })
             }
             "autoclaw", "autoclaw_intl", "loomy", "kuku", "raccoon",
-            "monkeycode", "monkeycode_intl" -> JSONObject().apply {
+            "monkeycode", "monkeycode_intl", "trustoken" -> JSONObject().apply {
                 val cred = credMainOf(key, s)
                 val ok = credHasSession(key, cred)
                 put("reachable", ok)
@@ -2859,11 +2875,11 @@ class LocalApi(private val ctx: Context) {
         //   · Trae 完全没配（只有 workbuddy）时 extraN 仍是 0，但文案会说「共 2 家」；
         //   · Qoder 没配（不写 key）时反而少算一家。
         // 改成按「真正产生了结果的家数」数，并把账号数单独说出来。
-        val famKeys = listOf(
+        val famKeys = (listOf(
             "workbuddy", "traesolo", "qoder", "minimax", "huawei",
             "doubao", "zhipu", "qianfan",
             "wpscomate", "wpslingxi", "mobook",
-        ).filter { results.has(it) }
+        ) + CRED_PROVIDERS).filter { results.has(it) }
         val summary = when {
             wbList.size > 1 -> "本地签到完成（WorkBuddy ${wbList.size} 个账号 + 其他 ${famKeys.size - 1} 家）"
             famKeys.size > 1 -> "本地签到完成（共 ${famKeys.size} 家）"
@@ -3635,6 +3651,7 @@ class LocalApi(private val ctx: Context) {
                 Triple("raccoon", "小浣熊", "token 就绪 · 判据是账单里的当日发放"),
                 Triple("monkeycode", "MonkeyCode", "Cookie 就绪 · 本地解 Cap PoW 后签到"),
                 Triple("monkeycode_intl", "MonkeyCode 国际版", "Cookie 就绪 · 国际站独立账号"),
+                Triple("trustoken", "Trustoken 灵石", "令牌就绪 · 签后回读 checked_in_today"),
             ).forEach { (pk, plabel, pdetail) ->
                 val okNow = isReady(pk, s)
                 provs.put(JSONObject().put("key", pk).put("label", plabel)

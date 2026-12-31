@@ -130,6 +130,16 @@ class LoginWebActivity : Activity() {
         const val P_AC_AI = "autoclaw_intl"
 
         /**
+         * Trustoken 灵石（www.trustoken.cn，New API 那套）。
+         *
+         * 凭据是站内「令牌」页签发的 API key（`sk-…`），不是登录 Cookie —— 登录态只在
+         * 浏览器里有用，签到接口认的是 `Authorization: Bearer <令牌>`。所以这里打开
+         * 令牌页，等用户登录并新建/复制令牌，再扫页面明文里出现的 `sk-` 串；
+         * uid（`New-Api-User` 头）顺手从 localStorage.user 里取。
+         */
+        const val P_TRUST = "trustoken"
+
+        /**
          * WPS Comate（comate.wps.cn）。
          *
          * 凭据是 WPS 的整串 Cookie，判据只有 `wps_sid`。签到走 ops 网关的
@@ -306,6 +316,7 @@ class LoginWebActivity : Activity() {
             P_MK_AI -> listOf("monkeycode-ai.net")
             P_LOOMY -> listOf("xunfei.cn", "xfyun.cn")
             P_RC -> listOf(RaccoonCheckin.hostSuffix())
+            P_TRUST -> listOf("trustoken.cn")
             else -> emptyList()
         }
         return allowed.any { host == it || host.endsWith("." + it) }
@@ -605,6 +616,9 @@ class LoginWebActivity : Activity() {
                 if (provider == P_RC && !saved && url != null) {
                     rcCapture(false)
                 }
+                if (provider == P_TRUST && !saved && url != null) {
+                    trustCapture(false)
+                }
             }
         }
 
@@ -701,6 +715,8 @@ class LoginWebActivity : Activity() {
             rcFlow()
         } else if (provider == P_AC || provider == P_AC_AI) {
             acFlow()
+        } else if (provider == P_TRUST) {
+            trustFlow()
         } else {
             // P_WB 与 P_WB_AI 共用一条流程，区域由 [wbVariant] 决定
             wbOauthFlow()
@@ -1332,6 +1348,54 @@ class LoginWebActivity : Activity() {
             }
             saved = true
             status.text = "已采集小浣熊 token（${tk.length} 字符），可点右上角关闭"
+        }
+    }
+
+    // ── Trustoken 灵石（New API 令牌）────────────────────────────────
+
+    private val TRUST_TOKEN_URL = "https://www.trustoken.cn/console/token"
+
+    private fun trustFlow() {
+        status.text = "登录后在「令牌」页新建或复制一个令牌：页面出现 sk- 开头的令牌会自动采集，" +
+            "也可以复制后粘贴到「签到配置」那张卡"
+        web.loadUrl(TRUST_TOKEN_URL)
+    }
+
+    /**
+     * 采集 Trustoken 令牌。
+     *
+     * 两段信息一次取回（用 `#` 拼接，避免 evaluateJavascript 返回值的 JSON 转义）：
+     *   · uid —— New API 把登录用户 JSON 存在 `localStorage.user` 里，`id` 就是
+     *     `New-Api-User` 要的那个值。取不到也能签（服务端会从令牌反查）；
+     *   · 令牌 —— 令牌页的「密钥」列直接显示明文，扫正文里第一个 `sk-` 串。
+     *     扫不到就只提示，不猜（`hasSession` 也只做结构判断）。
+     */
+    private fun trustCapture(auto: Boolean) {
+        if (saved) return
+        if (!trustOk("当前页面不在 Trustoken 域内，请先打开 www.trustoken.cn", auto)) return
+        val js = "(function(){try{var uid='';" +
+            "var u=(window.localStorage&&window.localStorage.getItem('user'))||'';" +
+            "if(u){try{var o=JSON.parse(u);uid=String(o.id||'');}catch(e){}}" +
+            "var t=(document.body&&document.body.innerText)||'';" +
+            "var m=t.match(/sk-[A-Za-z0-9_-]{16,}/);" +
+            "return uid+'#'+(m?m[0]:'');}catch(e){return '#';}})()"
+        web.evaluateJavascript(js) { raw ->
+            var s = (raw ?: "").trim()
+            if (s.length >= 2 && s.startsWith("\"") && s.endsWith("\"")) s = s.substring(1, s.length - 1)
+            val uid = s.substringBefore('#').trim()
+            val key = s.substringAfter('#', "").trim()
+            if (key.isBlank() || !TrustokenCheckin.hasSession(key)) {
+                if (!auto) status.text = "页面里还没出现 sk- 令牌：点「新建令牌」生成一个，或复制后粘贴到配置卡"
+                return@evaluateJavascript
+            }
+            val cred = if (uid.isBlank()) key else "$key|$uid"
+            if (toList) { persistCredToList(P_TRUST, cred, "Trustoken 灵石"); return@evaluateJavascript }
+            if (!saveBlocking { cur -> cur.copy(trustokenToken = cred) }) {
+                status.text = "保存失败：本机存储不可写"
+                return@evaluateJavascript
+            }
+            saved = true
+            status.text = "已采集 Trustoken 令牌（${key.length} 字符），可点右上角关闭"
         }
     }
 
@@ -2225,6 +2289,15 @@ class LoginWebActivity : Activity() {
         }
         if (provider == P_AC || provider == P_AC_AI) {
             status.text = "AutoClaw 的 token 只能从桌面客户端复制：请把 token 粘贴到「签到配置」里对应那张卡"
+            return
+        }
+        if (provider == P_TRUST) {
+            if (saved) {
+                status.text = "Trustoken 令牌已保存，可以点「关闭」返回"
+                return
+            }
+            status.text = "正在读取 Trustoken 令牌…"
+            trustCapture(false)
             return
         }
         if (provider != P_TRAE && provider != P_MM && !wbState.isNullOrBlank()) {

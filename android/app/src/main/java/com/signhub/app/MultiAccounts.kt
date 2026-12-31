@@ -1036,6 +1036,8 @@ class CredAccountStore(private val pref: String) {
         val monkeyCode = CredAccountStore("monkeycode_accounts")
         /** MonkeyCode 国际版：会话 Cookie（另一套账号）。 */
         val monkeyCodeIntl = CredAccountStore("monkeycode_intl_accounts")
+        /** Trustoken：New API token（可写成 `token|uid`）。 */
+        val trustoken = CredAccountStore("trustoken_accounts")
 
         /** provider 名 → 账号库；不是凭据型返回 null（调用方据此走别家分支）。 */
         fun of(provider: String): CredAccountStore? = when (provider) {
@@ -1049,6 +1051,7 @@ class CredAccountStore(private val pref: String) {
             "raccoon" -> raccoon
             "monkeycode" -> monkeyCode
             "monkeycode_intl" -> monkeyCodeIntl
+            "trustoken" -> trustoken
             else -> null
         }
     }

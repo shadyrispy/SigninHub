@@ -69,6 +69,7 @@
     raccoon: "小浣熊",
     monkeycode: "MonkeyCode",
     monkeycode_intl: "MonkeyCode 国际版",
+    trustoken: "Trustoken 灵石",
   };
 
   /**
@@ -128,6 +129,13 @@
       ok: "Cookie 直连 · 与国内版是两套账号 · 失效后需重新登录",
       dead: "Cookie 里没有会话 · 请重新登录一次",
     },
+    trustoken: {
+      mode: "Trustoken 直连", field: "token", label: "API 令牌（sk- 开头）",
+      ph: "登录 www.trustoken.cn → 控制台「令牌」页新建/复制；也可写成 令牌|用户ID",
+      hint: "点「登录 Trustoken」在站内登录，令牌页出现 sk- 串会自动采集",
+      ok: "New API 直连 · 签后回读 checked_in_today · 灵石按 5000 额度 = 1 枚换算",
+      dead: "令牌形态不对（太短或含空格）· 请到「令牌」页重新复制",
+    },
   };
   /* 真实 LOGO（从本机 App 资源提取，见 backend/web/static/logos/） */
   const LOGOS = {
@@ -155,7 +163,7 @@
     zhipu: "✦", qianfan: "🅑",
     wpscomate: "🅦", wpslingxi: "🅛", mobook: "🅜",
     autoclaw: "🦾", autoclaw_intl: "🦾", loomy: "🌙", kuku: "📚",
-    raccoon: "🦝", monkeycode: "🐒", monkeycode_intl: "🐒",
+    raccoon: "🦝", monkeycode: "🐒", monkeycode_intl: "🐒", trustoken: "💎",
   };
   function hasLogo(key) { return !!LOGOS[key]; }
   function iconHTML(key) {
@@ -1941,7 +1949,8 @@
      Android 侧那两个注入函数不再创建按钮（只保留给旧缓存页面兜底）。 */
   const LOGIN_PROVIDERS = ["workbuddy", "traesolo", "qoder", "minimax", "huawei", "doubao", "zhipu", "qianfan",
     "wpscomate", "wpslingxi", "mobook",
-    "autoclaw", "autoclaw_intl", "loomy", "kuku", "raccoon", "monkeycode", "monkeycode_intl"];
+    "autoclaw", "autoclaw_intl", "loomy", "kuku", "raccoon", "monkeycode", "monkeycode_intl",
+    "trustoken"];
 
   function loginBlockHTML(key) {
     if (LOGIN_PROVIDERS.indexOf(key) < 0) return "";
@@ -2053,6 +2062,7 @@
     raccoon: "电脑端请浏览器登录小浣熊工作台，F12 → Application → Local Storage → 找 eyJ… 的 token 粘到下面（手机端点「登录主账号」会自动读取）",
     monkeycode: "电脑端请浏览器登录 monkeycode-ai.com/console，F12 → Application → Cookies → 整行复制粘到下面（手机端点「登录 MonkeyCode」会自动采集）",
     monkeycode_intl: "国际版同理，域名换 monkeycode-ai.net；只粘 monkeycode_ai_session 的值也可以",
+    trustoken: "电脑端请浏览器登录 www.trustoken.cn → 控制台「令牌」页新建或复制 sk- 令牌，粘到下面（手机端点「登录主账号」会自动采集）",
   };
 
   /**
@@ -2646,7 +2656,7 @@
           proxy: "",
         };
       } else if (CRED_UI[mode]) {
-        // 第二批七家：一份凭据一个字段，字段名照 CRED_UI（token / cookie）
+        // 第二批 8 家：一份凭据一个字段，字段名照 CRED_UI（token / cookie）
         bodyObj[mode] = {
           [CRED_UI[mode].field]: $(".f-cred", card).value.trim(),
           proxy: "",
@@ -2759,7 +2769,7 @@
           mobook: [".f-mb-token"],
           autoclaw: [".f-cred"], autoclaw_intl: [".f-cred"], loomy: [".f-cred"],
           kuku: [".f-cred"], raccoon: [".f-cred"],
-          monkeycode: [".f-cred"], monkeycode_intl: [".f-cred"],
+          monkeycode: [".f-cred"], monkeycode_intl: [".f-cred"], trustoken: [".f-cred"],
         };
         const card2 = $(`.prov-card[data-key="${key}"]`);
         (CRED_FIELDS[key] || []).forEach((sel) => {
@@ -4487,6 +4497,71 @@
         '网页里登录 mobook.me，登录完成后软件会去页面存储里找形如 <b>eyJ…</b> 的 token 并保存。',
         '如果提示「没读到 token」，就在配置卡的 token 框里手填：F12 → Application → Local Storage → 找 eyJ… 的整段。',
         '签到后软件会回读一次签到状态，确认变成「已签」才算成功。',
+      ],
+    },
+    {
+      key: "autoclaw",
+      title: "AutoClaw",
+      rows: [
+        'AutoClaw 没有网页端：先在桌面客户端登录，再把 access token 粘到配置卡里。',
+        '国内版与「AutoClaw 国际版」是两套账号，别填串了；失效后重新从桌面端复制。',
+      ],
+    },
+    {
+      key: "autoclaw_intl",
+      title: "AutoClaw 国际版",
+      rows: [
+        '和国内版一样只能从桌面端复制 access token，这里填的是 autoglm.ai 那套账号。',
+        '点「＋ 添加账号」可逐个粘贴多个 token，后台定时会遍历。',
+      ],
+    },
+    {
+      key: "loomy",
+      title: "Loomy",
+      rows: [
+        '点<span class="sh-ok">绿色按钮</span>「登录主账号」，在讯飞工作区登录一次，页面会自动读取 session token。',
+        '判据是每日签到接口回读 businessDate；新手任务需要自报完成进度，这里不做。',
+      ],
+    },
+    {
+      key: "kuku",
+      title: "库库 AI",
+      rows: [
+        '点<span class="sh-ok">绿色按钮</span>「登录主账号」，登录百度账号后自动采集整站 Cookie（必须含 BDUSS，最好带 PTOKEN）。',
+        '签到时按脚本算法换发 genflowpro 业务令牌，签后回读 signed_today 确认。',
+      ],
+    },
+    {
+      key: "raccoon",
+      title: "小浣熊",
+      rows: [
+        '点<span class="sh-ok">绿色按钮</span>「登录主账号」，登录后自动读取访问 token。',
+        '判据是积分账单里出现当天的 daily_grant；每日额外积分要过阿里云滑块，需去网页工作台手动领。',
+      ],
+    },
+    {
+      key: "monkeycode",
+      title: "MonkeyCode",
+      rows: [
+        '点<span class="sh-ok">绿色按钮</span>「登录主账号」，登录后自动采集会话 Cookie（也可以只粘 monkeycode_ai_session 的值）。',
+        '签到时本机算一道 Cap PoW 人机校验，回读 checked_in 确认。',
+      ],
+    },
+    {
+      key: "monkeycode_intl",
+      title: "MonkeyCode 国际版",
+      rows: [
+        '协议同国内版，域名换 monkeycode-ai.net；与国内版是两套账号。',
+        '点「＋ 添加账号」可继续用网页登录添加更多账号。',
+      ],
+    },
+    {
+      key: "trustoken",
+      title: "Trustoken 灵石",
+      rows: [
+        '点<span class="sh-ok">绿色按钮</span>「登录主账号」，登录 www.trustoken.cn 后在控制台「令牌」页新建/复制 sk- 令牌，页面会自动采集。',
+        '也可以手动把令牌（或 令牌 + 竖线 + 用户ID）粘到配置卡；签到窗口北京 08:00–22:00，签后回读 checked_in_today。',
+        '每日 AI 任务要在 AiPy 客户端实跑一次才计入进度，本 app 只做签到和已达标任务的领取（5000 quota = 1 灵石）。',
       ],
     },
     {

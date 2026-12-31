@@ -46,6 +46,7 @@
 | `raccoon` | 小浣熊 Raccoon Work | Bearer token | 小浣熊主站（`RaccoonCheckin.HOST`） | ✅ `CredAccountStore.raccoon` | ✅ 余额（`available_points`） |
 | `monkeycode` | MonkeyCode 国内版 | 会话 Cookie（`monkeycode_ai_session`） | `monkeycode-ai.com` | ✅ `CredAccountStore.monkeyCode` | ✅ 余额（`balance`/1000） |
 | `monkeycode_intl` | MonkeyCode 国际版 | 同上，另一套账号 | `monkeycode-ai.net` | ✅ `CredAccountStore.monkeyCodeIntl` | ✅ 同上 |
+| `trustoken` | Trustoken 灵石（New API） | 站内签发的 API 令牌 `sk-…`（可再附 `用户ID` 作 `New-Api-User`） | `www.trustoken.cn` | ✅ `CredAccountStore.trustoken` | ✅ 余额（`quota`/5000 = 灵石） |
 
 ### 1.1 各家调用的接口（改协议时先看这里）
 
@@ -154,6 +155,18 @@
 - `POST /api/v1/users/wallet/checkin`（`{captcha_token}`）→ 回读 `checked_in == true`
 - 信封 `{code, message, data}`，`code != 0` 即失败；钱包 `balance` 是千分之一积分
 
+**Trustoken 灵石**（`TrustokenCheckin`，New API 那套）
+- 头：`Authorization: Bearer <sk-令牌>`、`Accept: application/json`、`User-Agent: AiPy/2.1.1`，
+  有 uid 时再带 `New-Api-User: <id>`
+- `GET /api/user/self` → `data.id`（补 `New-Api-User`）、`data.quota`（5000 quota = 1 灵石）
+- `GET /api/user/checkin/status` → 必须有布尔 `data.checked_in_today`（缺字段直接判协议错）；
+  `data.window_open` 是窗口权威值，缺失时按北京 08:00–22:00
+- `POST /api/user/checkin`（soft：业务拒绝也返 200）→ **回读** `checked_in_today == true` 才算成功
+- `GET /api/user/daily_tasks/status` → `data.tasks[]`；`POST /api/user/daily_tasks/claim`
+  （`{task_type}`）只领 `status == "claimable"` 或 `progress >= target` 的
+- 「每日 AI 任务」(`daily_ai_*`) 要在 AiPy 客户端实跑一次 `/chat/completions`（带特定
+  system prompt + stream）才计入 progress，**app 里不做**（见 §5）
+
 ## 2. 新增 provider 的接入清单
 
 按顺序改，漏一处就会出现「配了但不签 / 签了不显示 / 显示了但不能点」。
@@ -252,6 +265,11 @@ L0NE-6 侧钉在 `UPSTREAM.json` 的 commit 已等于各仓库最新 commit（41
   APK 里做不到：报告里如实写「待领取，请去网页工作台手动过验证码」，不当失败重试。
 - **AutoClaw 没有网页端**：token 只能从桌面客户端复制后粘贴，站内采集按钮只给提示、不打开页面。
 - 七家都**没有 token 续期回写**：过期后统一报 `authFailed`，提示重新登录（与 WPS 三家同口径）。
+- **Trustoken 的「每日 AI 任务」不在 app 里代跑**：`daily_ai_1/5` 的 progress 只认真实
+  AiPy 客户端的 `/chat/completions` 调用（含 3.5 万字 system prompt），本地伪造等于刷量，
+  不做。签到 + 已达标任务领取照做；未达标任务在报告里按「需在客户端用一次」提示。
+- Trustoken 未绑手机号 / 未实名时签到会被拒（上游原文含「绑定手机号 / 实名认证」），
+  按业务拒绝报出原文，不重试、不算 `authFailed`。
 
 ## 6. README 与实际代码不一致（重要）
 
@@ -261,7 +279,8 @@ L0NE-6 侧钉在 `UPSTREAM.json` 的 commit 已等于各仓库最新 commit（41
 现在 **Loomy 与小浣熊已按 §2 从零接入**（`LoomyCheckin` / `RaccoonCheckin`）；
 **AStudio 与 TeleAgent 仍未接入**，README 那句对它们依然不成立。
 
-同批还接了 AutoClaw 中/国际、库库 AI、MonkeyCode 中/国际，共 7 个 provider。
+同批还接了 AutoClaw 中/国际、库库 AI、MonkeyCode 中/国际，共 7 个 provider；
+随后补入 **Trustoken 灵石**（`TrustokenCheckin`），本批共 8 个。
 
 ## 7. 通用工程约定（代码注释里的「AGENTS.md §7」指这里）
 
